@@ -24,6 +24,13 @@
   <%= button_to "Discover schema", discover_schema_data_source_path(@data_source), method: :post %>
 <% end %>
 
+<% if policy(@data_source).sync? %>
+  <%= button_to "Sync now (selected tables)", data_source_sync_path(@data_source), method: :post %>
+<% end %>
+<% if policy(@data_source).sync_history? %>
+  <p><%= link_to "Sync history", data_source_sync_jobs_path(@data_source) %></p>
+<% end %>
+
 <% if @data_source.csv? && policy(@data_source).upload? %>
   <h2>Upload CSV file</h2>
   <% if @data_source.configuration["original_filename"].present? %>

@@ -1,0 +1,64 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Sync history — <%= @data_source.name %></h1>
+<p>Adapter: <%= @data_source.adapter_type %> · Last synced: <%= @data_source.last_synced_at %></p>
+
+<% if policy(@data_source).sync? %>
+  <%= button_to "Sync now (selected tables)", data_source_sync_path(@data_source), method: :post %>
+<% end %>
+
+<% if @sync_jobs.any? %>
+  <table>
+    <thead>
+      <tr>
+        <th>Started</th>
+        <th>Status</th>
+        <th>Duration</th>
+        <th>Strategy</th>
+        <th>Read</th>
+        <th>Written</th>
+        <th>Rejected</th>
+        <th>Error</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @sync_jobs.each do |job| %>
+        <tr>
+          <td><%= job.started_at || job.created_at %></td>
+          <td><%= job.status %></td>
+          <td><%= sync_duration(job) %></td>
+          <td><%= job.metadata["strategy"] %></td>
+          <td><%= job.records_read %></td>
+          <td><%= job.records_written %></td>
+          <td><%= job.records_rejected %></td>
+          <td>
+            <% if job.error_summary.present? %>
+              <span style="color:red"><%= safe_error_summary(job) %></span>
+            <% end %>
+          </td>
+        </tr>
+        <% (@batches_by_job[job.id] || []).each do |batch| %>
+          <tr>
+            <td>· <%= batch.data_table.table_name %></td>
+            <td><%= batch.status %></td>
+            <td><%= sync_duration(batch) %></td>
+            <td></td>
+            <td><%= batch.records_read %></td>
+            <td><%= batch.records_written %></td>
+            <td><%= batch.records_rejected %></td>
+            <td>
+              <% if batch.error_details.present? %>
+                <span style="color:red"><%= safe_batch_errors(batch) %></span>
+              <% end %>
+            </td>
+          </tr>
+        <% end %>
+      <% end %>
+    </tbody>
+  </table>
+<% else %>
+  <p>No syncs yet.</p>
+<% end %>
+
+<p><%= link_to "Back to source", data_source_path(@data_source) %></p>

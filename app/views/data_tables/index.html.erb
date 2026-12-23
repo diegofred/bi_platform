@@ -47,6 +47,9 @@
             <% if policy(table).update? %>
               · <%= link_to "Configure", edit_data_source_data_table_sync_configuration_path(@data_source, table) %>
             <% end %>
+            <% if policy(@data_source).sync? %>
+              · <%= button_to "Sync", data_source_sync_path(@data_source), method: :post, params: { data_table_ids: [ table.id ] }, class: "inline" %>
+            <% end %>
           </td>
           <td><%= link_to "Source", data_source_path(@data_source) %></td>
         </tr>

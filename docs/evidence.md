@@ -1655,3 +1655,98 @@ by a failed/succeeded transition.
   stuck-running batches is a candidate for H-02/H-05.
 - I-10 (sync operations UI) is next in §7 order and consumes this lifecycle
   (status, counters, safe error summaries, cancelled state).
+
+---
+
+## I-10 — Sync operations UI: trigger, history, monitoring (2026-12-23)
+
+**What was implemented:** The operator surface for Epic 4 — a source-scoped
+sync trigger (`POST /data_sources/:id/sync`, source-level or per-table via
+`data_table_ids`) and a sync history page (`GET /data_sources/:id/sync_jobs`)
+listing each job with status, wall-clock duration, strategy and
+read/written/rejected counters, plus its ingestion batches with safely
+rendered error details; `last_synced_at` is shown on the history page and the
+source page. Role-gated: trigger = source management (Admin/Owner, the same
+matrix `SyncDataSourceJob` re-validates server-side), history = data-modeling
+visibility (Analyst+), Viewers denied both.
+
+**Changed files and responsibility:**
+- `config/routes.rb` — the two sync-operations routes (nested under data_sources).
+- `app/controllers/sync_jobs_controller.rb` (new) — trigger + history;
+  tenant-scoped source lookup; explicit table ids scoped to the source
+  server-side (foreign/unknown ids dropped, never forwarded); rendering
+  helpers run error text through one more `ConnectionGuard.sanitize` pass.
+- `app/policies/data_source_policy.rb` — new predicates `sync?` and
+  `sync_history?` (additions only; no existing predicate changed).
+- `app/views/sync_jobs/index.html.erb` (new) — history table, empty state,
+  trigger button (policy-gated).
+- `app/views/data_sources/show.html.erb` — "Sync now" button + history link
+  (both policy-gated).
+- `app/views/data_tables/index.html.erb` — per-table "Sync" button
+  (policy-gated).
+- `spec/requests/sync_jobs_spec.rb` (new), `spec/system/sync_operations_spec.rb`
+  (new) — the validation below.
+
+**Deviations from the contract and reasons:**
+- None functional. Notes: (1) the history list is capped at the 50 most
+  recent jobs (§15.2 bounded list endpoints; full history stays in the DB);
+  (2) `SyncJobsController` queries `SyncJob`/`IngestionBatch` directly instead
+  of adding a `DataSource#sync_jobs` association — keeps model files outside
+  the item's allowed-files list; (3) a cancel button was suggested by the I-09
+  entry but is **not** part of the I-10 contract, so it was not built
+  (recorded as follow-up below).
+
+**Validation commands and results:**
+- Local services before editing: `pg_isready` → accepting; `redis-cli ping` →
+  PONG. (D-04 remains first unchecked in §7 but stays blocked on local MySQL
+  admin access — root is auth_socket-only, sudo needs the user's password,
+  unchanged across sessions — so it was skipped with that reason again and
+  I-10 was taken; no MySQL-path work was started.)
+- `bundle exec rspec spec/requests/sync_jobs_spec.rb
+  spec/system/sync_operations_spec.rb` → exit 0, 16 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, **675 examples, 0 failures**
+  (baseline 659 after I-09; +16 from this item; no spec weakened or deleted).
+- `bundle exec rubocop` → exit 0, 148 files, no offenses.
+- `bundle exec brakeman -q` → exit 3 with exactly **1 pre-existing warning**
+  (`Ingestion::SchemaManager#create_staging_table` line 102, present at
+  baseline 23aa9e3 per the I-03..I-05 entries); nothing new from this item.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Interface/permission/dependency changes: no new gems; no dependency changes;
+  the only interface-level additions are the two routes, the two policy
+  predicates (both declared by this item) and the new controller. No behavior
+  of previously completed items changed (full suite green against the I-09
+  baseline).
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails db:prepare`;
+   signed in as an Admin of an organization with a PostgreSQL source whose
+   `connector_items` table is selected for ingestion (the connector fixture).
+2. Open the source page: "Sync now (selected tables)" and "Sync history" are
+   visible; click "Sync now" → redirected to the history page with the notice
+   `Sync started for "…"`; after the worker processes the job the page shows
+   the job `succeeded` with counters (e.g. read 26 / written 26) and a
+   duration, and "Last synced" on the source page updates.
+3. On the tables page, click "Sync" on a single table row → a sync job is
+   created whose batches cover only that table.
+4. Point the source configuration at an unreachable port (e.g. 59999) and
+   trigger again: the job ends `failed` with a safe error summary and the
+   batch row shows its error details (stage/error) — none of the text contains
+   credentials or a connection string.
+5. Sign in as an Analyst: the history page renders, but no "Sync now" button
+   appears; a direct POST to the sync endpoint is denied (redirect to root).
+6. Sign in as a Viewer: the history page is denied outright (redirect to
+   root), and no sync trigger appears anywhere.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access — must
+  complete before any MySQL ingestion path (I-04+ for mysql sources).
+- Pre-existing brakeman medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table` (baseline 23aa9e3) — owner
+  follow-up as recorded since I-03.
+- Cancel surface: I-09's cooperative cancellation has no UI yet; a cancel
+  button on the sync history page (backed by `Orchestrator.cancel_batch!` /
+  the I-09 checks) is a candidate follow-up — out of the I-10 contract.
+- The history cap (50) is a hard page bound; real pagination is deferred
+  until a listing convention exists app-wide.
+- S-01 (Dataset + DatasetVersion) is next in §7 order.

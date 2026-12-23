@@ -18,6 +18,10 @@ Rails.application.routes.draw do
   # processed in-request; the controller only validates, stores and enqueues).
   post "data_sources/:data_source_id/upload" => "data_source_uploads#create",
        as: :data_source_upload
+  # I-10 — sync operations: trigger a sync for a source (optionally scoped to
+  # explicit table ids) and list its sync jobs with status/counters/duration.
+  post "data_sources/:data_source_id/sync" => "sync_jobs#create", as: :data_source_sync
+  get "data_sources/:data_source_id/sync_jobs" => "sync_jobs#index", as: :data_source_sync_jobs
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # Health status on /up: 200 only when PostgreSQL and Redis both respond.
