@@ -10,7 +10,9 @@ Rails.application.routes.draw do
       post :test_connection
       post :discover_schema
     end
-    resources :data_tables, only: %i[ index update ]
+    resources :data_tables, only: %i[ index update ] do
+      resource :sync_configuration, only: %i[ edit update ], controller: "sync_configurations"
+    end
   end
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 

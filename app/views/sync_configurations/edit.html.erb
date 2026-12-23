@@ -1,0 +1,50 @@
+<h1>Sync configuration — <%= @data_table.table_name %></h1>
+<p>Source: <%= link_to @data_source.name, data_source_path(@data_source) %> · Last discovery: <%= @data_source.last_discovery_at %></p>
+<% if @data_table.errors.any? %>
+  <div style="color:red">
+    <ul>
+      <% @data_table.errors.full_messages.each do |message| %>
+        <li><%= message %></li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>
+
+<%= form_with model: @data_table,
+              url: data_source_data_table_sync_configuration_path(@data_source, @data_table),
+              method: :patch do |form| %>
+  <fieldset>
+    <legend>Sync strategy</legend>
+    <%= form.radio_button :sync_strategy, "full_refresh" %>
+    <%= form.label :sync_strategy, "Full refresh (reload every row on each sync)", value: "full_refresh" %>
+    <br>
+    <%= form.radio_button :sync_strategy, "incremental" %>
+    <%= form.label :sync_strategy, "Incremental (read only rows after the cursor)", value: "incremental" %>
+  </fieldset>
+
+  <fieldset>
+    <legend>Cursor column <small>(incremental only)</small></legend>
+    <label for="cursor_column">Cursor column</label>
+    <%= select_tag "data_table[sync_configuration][cursor_column]",
+                   options_for_select(@data_table.column_names, @data_table.cursor_column),
+                   include_blank: "— none —", id: "cursor_column" %>
+    <p>Must be a column of this table, typically a timestamp or the primary key.</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Primary key columns</legend>
+    <input type="hidden" name="data_table[primary_key_metadata][]" value="">
+    <% @data_table.column_names.each do |name| %>
+      <label>
+        <%= check_box_tag "data_table[primary_key_metadata][]", name,
+                          @data_table.primary_key_metadata.to_a.include?(name), id: "pk_#{name}" %>
+        <%= name %>
+      </label>
+      <br>
+    <% end %>
+  </fieldset>
+
+  <%= form.submit "Save sync configuration" %>
+<% end %>
+
+<p><%= link_to "Back to tables", data_source_data_tables_path(@data_source) %></p>

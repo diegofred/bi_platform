@@ -725,3 +725,88 @@ discovery error, and inline validation errors are rendered.
 - A JS-driven system test (selenium/playwright) is deferred until a UI item
   needs JavaScript (R-02+).
 - Analyst navigation entry point for the tables page (see deviation 4).
+
+## I-01 — Per-table sync strategy configuration (2026-12-23)
+
+**What was implemented:** Each discovered table (`DataTable`) now carries a
+validated sync configuration (plan §7.2): `sync_strategy`
+(`full_refresh` default / `incremental`), `sync_configuration` JSONB
+(cursor column for incremental) and `primary_key_metadata` JSONB. The
+configuration form (`GET/PATCH /data_sources/:id/data_tables/:id/sync_configuration`,
+nested singular resource) is tenant-scoped through the source and authorized
+by the existing `DataTablePolicy` (Analyst+; Viewer denied server-side).
+Incremental requires a cursor column that exists in `columns_metadata`;
+full refresh rejects a cursor column; primary key entries are validated
+against the metadata; invalid strategy values are rejected by the enum.
+The tables page shows each table's strategy with a "Configure" link.
+A discovery refresh prunes configuration that references a dropped column
+(and falls back to full refresh if an incremental cursor disappeared), so
+re-discovery cannot fail on stale configuration.
+
+**Changed files and responsibility:**
+- `db/migrate/20261223210000_add_sync_configuration_to_data_tables.rb` — the three plan §7.2 columns on data_tables.
+- `db/schema.rb` — generated schema update.
+- `app/models/data_table.rb` — `sync_strategy` enum (validated, default full_refresh), configuration validations (cursor existence/absence, primary key existence), key normalization, `column_names`/`cursor_column` helpers, stale-configuration pruning in `refresh_from!`.
+- `app/controllers/sync_configurations_controller.rb` — nested edit/update; tenant-scoped lookups (foreign source/table → 404); strong params (`sync_strategy`, `sync_configuration: [cursor_column]`, `primary_key_metadata` checkbox array with blank-marker filtering).
+- `app/views/sync_configurations/edit.html.erb` — strategy radio buttons, cursor-column select (populated from metadata), primary-key checkboxes, error rendering.
+- `app/views/data_tables/index.html.erb` — "Sync" column with strategy + policy-gated "Configure" link.
+- `config/routes.rb` — nested `resource :sync_configuration, only: %i[edit update]`.
+- `spec/models/data_table_spec.rb` — strategy/validation/pruning coverage.
+- `spec/requests/sync_configurations_spec.rb` — form rendering, persistence of both strategies, invalid-cursor rejection, role and tenant negatives.
+- `spec/system/data_table_sync_configuration_spec.rb` — Capybara (rack_test) flow: configure incremental → persisted and rendered; invalid config → clear error, unchanged; re-discovery fallback.
+
+**Deviations from the contract and reasons:**
+1. **Migration + `db/schema.rb` beyond the listed files** — required by the
+   item's own responsibility (the plan §7.2 columns did not exist yet; D-05's
+   evidence already recorded that they "arrive with I-01").
+2. **`config/routes.rb`** — needed to wire the declared sync_configurations
+   controller (same pattern as D-05/D-06).
+3. **Stale-configuration pruning in `refresh_from!`** — not in the AC list,
+   but combining this item with the existing discovery refresh (D-05) would
+   otherwise let a source dropping a cursor column fail re-discovery; the
+   pipeline must never read a cursor that no longer exists. Covered by model
+   and system specs.
+4. **`bin/rails db:rollback`/re-migrate round-trip was not run** — the step
+   was declined in this session; the migration applied cleanly forward
+   (`bin/rails db:migrate` exit 0) and the full suite runs against the
+   migrated schema.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/models/data_table_spec.rb spec/requests/sync_configurations_spec.rb spec/system/data_table_sync_configuration_spec.rb spec/requests/data_tables_spec.rb spec/system/data_table_selection_spec.rb spec/jobs` → exit 0, 53 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 414 examples, 0 failures (baseline 390 after D-06; +24).
+- `bundle exec rubocop` → exit 0, 105 files, no offenses (no cop disabled).
+- `bundle exec brakeman` → exit 0, no warnings.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (rollback round-trip not run, see deviation 4).
+- No new gems (no dependency changes).
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: app bootstrapped (`bin/rails db:prepare`), web server
+   running; a data source with a completed schema discovery.
+2. Sign in as an Analyst → open the source → "Browse tables and select for
+   ingestion": every row shows "full refresh" under Sync with a "Configure"
+   link.
+3. Click "Configure" on a table: the form shows the strategy radio buttons,
+   a cursor-column select listing exactly the discovered columns, and a
+   primary-key checkbox per column.
+4. Choose "Incremental", select a cursor column, check the primary key,
+   "Save sync configuration" → flash "Sync configuration for ... saved.";
+   the tables page now shows "incremental" for that row; reloading keeps it.
+5. Configure again, choose "Incremental" but leave the cursor at "— none —",
+   save → the form re-renders with "Sync configuration must include a cursor
+   column for incremental sync" and the stored strategy is unchanged.
+6. Choose "Full refresh" while a cursor column is still selected → error
+   "must not include a cursor column for full refresh".
+7. Sign in as a Viewer → the tables page shows no "Configure" link, and
+   opening the configuration URL directly redirects to home with the
+   authorization alert.
+8. Sign in as a member of another organization → the configuration URL of
+   the first organization's table returns 404.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains open — blocked on local MySQL admin access
+  (root is auth_socket-only; sudo needs the user's password). Must complete
+  before any MySQL ingestion path (I-04+ for mysql sources).
+- I-02 consumes this configuration contract (SyncJob/IngestionBatch).
+- `schema_name` remains null (D-05 note); the connector contract does not
+  report it yet.

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_200001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_210000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -44,6 +44,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_200001) do
     t.boolean "selected_for_ingestion", default: false, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "primary_key_metadata", default: [], null: false
+    t.string "sync_strategy", default: "full_refresh", null: false
+    t.jsonb "sync_configuration", default: {}, null: false
     t.index ["data_source_id", "table_name"], name: "index_data_tables_on_data_source_and_table_name", unique: true
     t.index ["data_source_id"], name: "index_data_tables_on_data_source_id"
     t.index ["organization_id"], name: "index_data_tables_on_organization_id"
