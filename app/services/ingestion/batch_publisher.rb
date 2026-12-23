@@ -60,9 +60,34 @@ module Ingestion
     # analytics table untouched. The staging table is dropped after a
     # successful publish (cleanup contract) and left in place after a
     # failure for inspection.
+    #
+    # I-05 — an incremental batch merges instead of replacing: the staged
+    # window is upserted into the existing analytics table by primary key,
+    # so a re-read window (retry after a failure, repeated cursor, updated
+    # source rows) updates the rows it already published instead of
+    # duplicating them (plan §19.2 case 7). The merge runs under the same
+    # ACCESS EXCLUSIVE lock, so a concurrent reader still never sees a
+    # partial batch.
     def publish!
       validate_publishable!
 
+      if batch.data_table.incremental?
+        merge_publish!
+      else
+        swap_publish!
+      end
+    end
+
+    # Drops the batch's staging table without publishing (a failed batch
+    # must not leave its temporary storage behind forever).
+    def discard_staging!
+      SchemaManager.drop_table(SchemaManager.staging_table_name(batch))
+    end
+
+    private
+
+    # Full-refresh publication: the previous content is replaced in place.
+    def swap_publish!
       staging = SchemaManager.staging_table_name(batch)
       target = SchemaManager.analytics_table_name(batch.data_table)
 
@@ -84,13 +109,77 @@ module Ingestion
       target
     end
 
-    # Drops the batch's staging table without publishing (a failed batch
-    # must not leave its temporary storage behind forever).
-    def discard_staging!
-      SchemaManager.drop_table(SchemaManager.staging_table_name(batch))
+    # Incremental publication: the staged window is merged into the existing
+    # analytics table with a primary-key upsert. The unique index backing the
+    # conflict target is created in the same transaction (idempotently), so a
+    # target first published by a full-refresh batch is upgraded in place.
+    # A source with duplicate primary-key values makes index creation fail,
+    # which fails the batch and leaves the previous content intact.
+    def merge_publish!
+      staging = SchemaManager.staging_table_name(batch)
+      target = SchemaManager.analytics_table_name(batch.data_table)
+      keys = primary_key_columns
+
+      connection.transaction do
+        if SchemaManager.table_exists?(target)
+          connection.execute("LOCK TABLE #{SchemaManager.quoted_table_name(target)} IN ACCESS EXCLUSIVE MODE")
+        else
+          connection.execute(
+            "CREATE TABLE #{SchemaManager.quoted_table_name(target)} (LIKE #{SchemaManager.quoted_table_name(staging)} INCLUDING ALL)"
+          )
+        end
+        ensure_primary_key_index!(target, keys)
+        connection.execute(merge_sql(target, staging, keys))
+      end
+
+      SchemaManager.drop_table(staging)
+      target
     end
 
-    private
+    def primary_key_columns
+      keys = Array(batch.data_table.primary_key_metadata)
+                   .map { |name| SchemaManager.validate_identifier!(name) }
+      return keys unless keys.empty?
+
+      raise PublicationError,
+            "incremental batch #{batch.id} cannot be published: the data table has no primary key metadata"
+    end
+
+    def ensure_primary_key_index!(target, keys)
+      # ActiveRecord's add_index quotes the identifiers itself, so no SQL is
+      # built by string interpolation here; the keys are validated
+      # identifiers regardless (SchemaManager conventions).
+      connection.add_index(
+        target, keys, unique: true, name: primary_key_index_name, if_not_exists: true
+      )
+    end
+
+    # Deterministic per-table name, so re-publishing finds the existing index
+    # instead of accumulating duplicates.
+    def primary_key_index_name
+      "uq_dt#{batch.data_table_id}_pk"
+    end
+
+    def merge_sql(target, staging, keys)
+      conflict_columns = keys.map { |key| connection.quote_column_name(key) }.join(", ")
+      updates = staging_columns - keys
+      action = if updates.empty?
+                 "DO NOTHING"
+      else
+                 "DO UPDATE SET " + updates.map do |column|
+                   quoted = connection.quote_column_name(column)
+                   "#{quoted} = EXCLUDED.#{quoted}"
+                 end.join(", ")
+      end
+
+      "INSERT INTO #{SchemaManager.quoted_table_name(target)} " \
+        "SELECT * FROM #{SchemaManager.quoted_table_name(staging)} " \
+        "ON CONFLICT (#{conflict_columns}) #{action}"
+    end
+
+    def staging_columns
+      batch.data_table.column_names.map { |name| SchemaManager.validate_identifier!(name) }
+    end
 
     def validate_publishable!
       unless batch.status == "running"

@@ -248,4 +248,74 @@ RSpec.describe Ingestion::BatchPublisher do
       expect(staged_row_count(target)).to eq(25)
     end
   end
+
+  # I-05 — an incremental batch merges its window into the existing
+  # analytics table by primary-key upsert instead of replacing the content.
+  describe "#publish! for an incremental batch (I-05)" do
+    let(:columns_metadata) do
+      [
+        { "name" => "id", "type" => "integer", "nullable" => false },
+        { "name" => "name", "type" => "text", "nullable" => true },
+        { "name" => "updated_at", "type" => "timestamp without time zone", "nullable" => false }
+      ]
+    end
+    let(:data_table) do
+      create(:data_table, data_source: data_source, columns_metadata: columns_metadata,
+                          sync_strategy: "incremental",
+                          sync_configuration: { "cursor_column" => "updated_at" },
+                          primary_key_metadata: [ "id" ])
+    end
+
+    def analytics_rows
+      ActiveRecord::Base.connection.select_all(
+        "SELECT * FROM #{Ingestion::SchemaManager.analytics_table_name(data_table)} ORDER BY id"
+      ).to_a
+    end
+
+    it "creates the analytics table with a unique primary-key index on the first publish" do
+      stage!([ { "id" => 1, "name" => "one", "updated_at" => "2026-01-01 00:00:00" } ])
+      publisher.publish!
+
+      index_names = ActiveRecord::Base.connection.select_values(
+        "SELECT indexname FROM pg_indexes WHERE tablename = 'dt#{data_table.id}'"
+      )
+      expect(index_names).to include("uq_dt#{data_table.id}_pk")
+      expect(analytics_rows).to contain_exactly(
+        include("id" => 1, "name" => "one")
+      )
+    end
+
+    it "upserts a re-read window: updated rows are updated, new rows inserted, no duplicates" do
+      stage!([ { "id" => 1, "name" => "one", "updated_at" => "2026-01-01 00:00:00" },
+               { "id" => 2, "name" => "two", "updated_at" => "2026-01-01 00:01:00" } ])
+      publisher.publish!
+
+      stage!([ { "id" => 1, "name" => "one revised", "updated_at" => "2026-01-01 01:00:00" },
+               { "id" => 3, "name" => "three", "updated_at" => "2026-01-01 01:01:00" } ])
+      publisher.publish!
+
+      rows = analytics_rows
+      expect(rows.size).to eq(3)
+      expect(rows.first).to include("id" => 1, "name" => "one revised")
+      expect(rows.map { |row| row["id"] }).to eq([ 1, 2, 3 ])
+    end
+
+    it "is idempotent for a repeated cursor (plan §19.2 case 7)" do
+      rows = [ { "id" => 1, "name" => "one", "updated_at" => "2026-01-01 00:00:00" } ]
+      stage!(rows)
+      publisher.publish!
+      stage!(rows)
+      publisher.publish!
+
+      expect(analytics_rows.size).to eq(1)
+    end
+
+    it "refuses to publish when the data table has no primary key metadata" do
+      data_table.update!(primary_key_metadata: [])
+      stage!([ { "id" => 1, "name" => "one", "updated_at" => "2026-01-01 00:00:00" } ])
+
+      expect { publisher.publish! }
+        .to raise_error(Ingestion::BatchPublisher::PublicationError, /primary key/)
+    end
+  end
 end

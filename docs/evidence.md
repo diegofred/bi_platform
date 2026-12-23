@@ -1087,3 +1087,138 @@ cleanup and `SyncJob` finalization (counter aggregation, terminal state).
 - Pre-existing brakeman medium-confidence SQL warning at `Ingestion::SchemaManager#create_staging_table` (present at baseline 23aa9e3): confirm the documented validation/quoting rationale with the owner or add a justified `config/brakeman.ignore` entry (D-07/H-04 candidates).
 - I-05 (incremental sync with cursor) reuses this pipeline shape with a cursor checkpoint; I-09 owns run-level locking, retries and cancellation (including same-batch duplicate runs).
 - Dead tuples from the in-place swap: VACUUM/repack strategy with H-05.
+
+---
+
+## I-05 — Incremental sync with cursor (PostgreSQL source) — 2026-12-23
+
+**What was implemented:** Cursor-based incremental extraction for tables configured
+`incremental` (I-01), on top of the I-04 pipeline. `SyncDataSourceJob` now selects
+incremental tables and starts each batch at the checkpoint of its last succeeded batch
+(`IngestionBatch.source_cursor`); the Importer reads only rows strictly after that
+checkpoint and records the cursor the pass reached; the checkpoint advances only when
+the batch publishes successfully (it is read from succeeded batches alone). Incremental
+publication merges the staged window into the existing analytics table with a
+primary-key upsert (`ON CONFLICT ... DO UPDATE`) instead of replacing the content, so a
+re-read window (retry after failure, repeated cursor, updated source rows) updates the
+rows it already published instead of duplicating them (plan §19.2 case 7). The unique
+index backing the conflict target is created idempotently in the publish transaction
+(`uq_dt<id>_pk`), so a target first published by a full-refresh batch is upgraded in
+place.
+
+**Changed files and responsibility:**
+- `app/jobs/sync_data_source_job.rb` — selects incremental tables (previously skipped),
+  computes each batch's starting checkpoint from the last succeeded batch
+  (empty/mismatched-column checkpoints start from the full table), skips incremental
+  tables without primary-key metadata with a recorded reason, metadata now records
+  `strategy` as `full_refresh`/`incremental`/`mixed`.
+- `app/services/ingestion/importer.rb` — cursor-aware extraction: the batch's
+  `source_cursor` holds the start (`value`, later `start`) and the pass persists the
+  reached cursor under `value` while keeping `start`, so a re-entrant retry of the same
+  batch re-reads exactly the same window; no rows read leaves the checkpoint unchanged;
+  full-refresh batches keep `source_cursor` empty.
+- `app/services/ingestion/batch_publisher.rb` — `publish!` branches: full refresh swaps
+  in place (unchanged behavior), incremental merges via primary-key upsert under the
+  same ACCESS EXCLUSIVE lock; refuses an incremental batch without primary-key
+  metadata; duplicate primary-key values in the source fail index creation and the
+  batch (previous content intact).
+- `spec/jobs/sync_data_source_job_spec.rb` — incremental selection/skip specs + an
+  end-to-end incremental block (first run all rows, second run only new/updated, failed
+  run does not advance the checkpoint and the retry re-reads the same window without
+  duplicating, repeated cursor safe). The pre-I-05 "skips incremental tables" spec was
+  replaced: skipping was a placeholder for this item, not a preserved contract.
+- `spec/services/ingestion/importer_spec.rb` — cursor window, reached-cursor
+  persistence, re-entrant same-window retry, unchanged checkpoint on an empty pass,
+  full-refresh leaves `source_cursor` empty.
+- `spec/services/ingestion/batch_publisher_spec.rb` — merge publication: unique index
+  creation, upsert of updated/new rows without duplicates, idempotent repeated
+  publish, refusal without primary-key metadata.
+
+**Acceptance criteria status:**
+1. First incremental run ingests all rows; second run ingests only new/updated rows
+   (counters 25 → 4 for 3 inserts + 1 update; content diff verified incl. the updated
+   row's new values and no duplicate ids). ✅
+2. A failed run (publication failure injected) does not advance the checkpoint; the
+   retry re-reads the same 4-row window and the merge leaves exactly one version of
+   each row. ✅
+3. Re-running with the same cursor is safe (plan §19.2 case 7): a second run with no
+   source changes reads 0 rows and leaves the analytics content identical; the merge
+   publication is also idempotent for a repeated window. ✅
+
+**Deviations from the contract and reasons:**
+1. **D-04 (MySQL) remains skipped** (first unchecked §7 line this run): blocked on
+   local MySQL admin access (root is auth_socket-only; sudo needs the user's password)
+   — unchanged across sessions; the clarifying question was declined this run, so the
+   run moved to the next item per the skill's blocked-item rule. Must complete before
+   any MySQL ingestion path.
+2. The handoff's allowed-files entry names "`Ingestion::Synchronizer` additions"; no
+   such class exists — the synchronizer role is `SyncDataSourceJob` (I-04 named it
+   that). Mapped to `sync_data_source_job.rb` + the pipeline services it drives.
+3. Incremental sync requires primary-key metadata (job-level check, skip with reason):
+   the merge publication deduplicates by primary key (AC 2's "upsert/dedup by primary
+   key"); without a key, an updated source row would leave a stale duplicate whose old
+   cursor value lies outside the new window, which no window-based fallback can fix.
+   I-01's model validation (cursor column only) is unchanged.
+4. A checkpoint recorded for a different cursor column (reconfigured table) or an empty
+   one (last succeeded batch was a full refresh) starts from the full table; the merge
+   publication deduplicates that safely.
+5. Known connector-level limitation inherited from D-03 (not changed by this item):
+   keyset pagination on a cursor column with tied values can skip rows at a batch
+   boundary; the fixture uses distinct cursor values. Follow-up candidate for the
+   connector (D-03 owner) if tied cursor values occur in real sources.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/ingestion/importer_spec.rb
+   spec/services/ingestion/batch_publisher_spec.rb spec/jobs/sync_data_source_job_spec.rb`
+  → exit 0, 43 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 510 examples, 0 failures (baseline 497
+  after I-04; +13 from this item).
+- `bundle exec rubocop` → exit 0, 127 files, no offenses.
+- `bundle exec brakeman` → exit 3 with the **1 pre-existing warning** at
+  `app/services/ingestion/schema_manager.rb:102` (present at baseline 23aa9e3, see
+  I-04 entry). A new warning this item introduced (`CREATE UNIQUE INDEX` built by
+  string interpolation) was eliminated by switching to ActiveRecord's `add_index`
+  (quotes internally); no cop or check weakened.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Local services verified before editing: `pg_isready` accepting, `redis-cli ping` →
+  PONG; MySQL server reachable but admin access unavailable (D-04 blocker).
+- No new gems (no dependency changes). No interface, permission or behavior changes to
+  previously completed items beyond the declared I-05 scope (full-refresh behavior and
+  all pre-existing specs unchanged and green).
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails db:prepare`; the
+   connector fixture exists after any test run (`psql -l | grep bi_connector_test`).
+2. In `bin/rails console`: `source = DataSource.first` (postgresql, fixture
+   configuration); `table = source.data_tables.find_by(table_name: "connector_items")`;
+   `table.update!(sync_strategy: "incremental", sync_configuration: { cursor_column:
+   "updated_at" }, primary_key_metadata: [ "id" ])`.
+3. `SyncDataSourceJob.perform_now(source.organization_id, source.id, <owner/admin user
+   id>, [table.id])` → `SyncJob.last.metadata["strategy"] == "incremental"`; after the
+   pipeline finishes, `IngestionBatch.last` → succeeded with `records_read == 25` and
+   `source_cursor` = `{"column" => "updated_at", "value" => <newest updated_at>}`.
+4. Add a row and update an existing one in the source fixture (psql against
+   `bi_connector_test`): `INSERT INTO connector_items (name, amount, updated_at)
+   VALUES ('extra', 1, now());` and `UPDATE connector_items SET name = 'revised',
+   updated_at = now() WHERE id = 1;` — then run step 3 again.
+5. `IngestionBatch.last` → `records_read == 2` (only the new + updated rows);
+   `SELECT count(*) FROM analytics.dt<table.id>;` → 26; the row with `id = 1` shows
+   `name = 'revised'` exactly once (upsert, no duplicate).
+6. Run step 3 again with no source changes → `records_read == 0` and the analytics
+   content is unchanged (repeated cursor is safe).
+7. `SELECT indexname FROM pg_indexes WHERE tablename = 'dt<table.id>';` → includes
+   `uq_dt<table.id>_pk` (the unique index backing the upsert).
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access — must complete
+  before any MySQL ingestion path (I-04+ for mysql sources).
+- Pre-existing brakeman medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table` (present at baseline 23aa9e3):
+  confirm the documented validation/quoting rationale with the owner or add a
+  justified `config/brakeman.ignore` entry (D-07/H-04 candidates).
+- Connector-level: tied cursor values at a keyset batch boundary can skip rows (D-03
+  limitation, fixture uses distinct values) — revisit with the owner if real sources
+  can produce ties.
+- I-08 will reuse this cursor shape for REST incremental sync; I-09 owns run-level
+  locking, retries and cancellation.

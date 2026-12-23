@@ -78,6 +78,12 @@ RSpec.describe Ingestion::Importer do
       expect(batch.reload.records_read).to eq(ConnectorTestDatabase::ITEM_COUNT)
     end
 
+    it "leaves source_cursor empty for a full-refresh table (I-05)" do
+      importer.load!
+
+      expect(batch.reload.source_cursor).to eq({})
+    end
+
     it "closes the connector connection after the run" do
       connector = Connectors::Registry.resolve("postgresql")
                                       .new(ConnectorTestDatabase.reader_configuration,
@@ -89,6 +95,52 @@ RSpec.describe Ingestion::Importer do
       importer.load!
 
       expect(connector).to have_received(:close)
+    end
+  end
+
+  describe "#load! with an incremental table (I-05)" do
+    let(:data_table) do
+      create(:data_table, data_source: source, table_name: "connector_items",
+                          columns_metadata: item_columns, selected_for_ingestion: true,
+                          sync_strategy: "incremental",
+                          sync_configuration: { "cursor_column" => "updated_at" },
+                          primary_key_metadata: [ "id" ])
+    end
+
+    it "reads the full table on the first run and records the cursor it reached" do
+      importer.load!
+
+      expect(batch.reload.records_read).to eq(ConnectorTestDatabase::ITEM_COUNT)
+      expect(batch.source_cursor["column"]).to eq("updated_at")
+      expect(batch.source_cursor["value"]).to include("00:24")
+      expect(batch.source_cursor["start"]).to be_nil
+    end
+
+    it "reads only the rows after the batch's starting checkpoint" do
+      batch.update!(source_cursor: { "column" => "updated_at", "value" => "2026-01-01 00:05:00" })
+      importer.load!
+
+      # item 6 carries updated_at 00:05:00; the window is strictly after it.
+      expect(batch.reload.records_read).to eq(19)
+      expect(batch.source_cursor["start"]).to eq("2026-01-01 00:05:00")
+      expect(batch.source_cursor["value"]).to include("00:24")
+    end
+
+    it "re-entrant load! re-reads the same window after the cursor advanced" do
+      batch.update!(source_cursor: { "column" => "updated_at", "value" => "2026-01-01 00:05:00" })
+      importer.load!
+      importer.load!
+
+      expect(batch.reload.records_read).to eq(19)
+      expect(table_rows(Ingestion::SchemaManager.staging_table_name(batch)).size).to eq(19)
+    end
+
+    it "keeps the checkpoint unchanged when no rows are read" do
+      batch.update!(source_cursor: { "column" => "updated_at", "value" => "2026-01-01 23:59:00" })
+      importer.load!
+
+      expect(batch.reload.records_read).to eq(0)
+      expect(batch.source_cursor["value"]).to eq("2026-01-01 23:59:00")
     end
   end
 end
