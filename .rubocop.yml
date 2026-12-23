@@ -13,12 +13,14 @@ AllCops:
 # (D-05+) run the same kind of integration against the local database, and
 # system specs (D-06+) assert multi-step UI flows. Model lifecycle specs
 # (I-02+) assert multi-part records (defaults, counters, transition
-# matrices) in one example for the same reason. The cops stay enabled
-# elsewhere.
+# matrices) in one example for the same reason. The ingestion storage
+# services (I-03+) run integration specs against the local database the
+# same way. The cops stay enabled elsewhere.
 RSpec/MultipleExpectations:
   Exclude:
     - 'spec/requests/**/*'
     - 'spec/services/connectors/**/*'
+    - 'spec/services/ingestion/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
     - 'spec/models/**/*'
@@ -27,6 +29,7 @@ RSpec/ExampleLength:
   Exclude:
     - 'spec/requests/**/*'
     - 'spec/services/connectors/**/*'
+    - 'spec/services/ingestion/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
     - 'spec/models/**/*'

@@ -75,6 +75,36 @@ services.
 - Rails credentials: `config/credentials.yml.enc` with `config/master.key`
   (never committed). Edit with `bin/rails credentials:edit`.
 
+## Storage layers (ingestion)
+
+The three logical layers of plan §5.1 live as separate PostgreSQL schemas in
+the same instance as the metadata (recorded decision default, plan §25.2 #1;
+revisit before deployment in H-06). `Ingestion::SchemaManager` owns the
+naming and creation conventions; `Ingestion::BatchPublisher` owns loading
+and publication.
+
+| Layer | Schema | Table name | Contents |
+|---|---|---|---|
+| Raw | `raw` | `raw.s<data_source_id>_b<batch_id>` | Extracted rows as `payload` JSONB, plus NOT NULL provenance columns `data_source_id`, `ingestion_batch_id`, `extracted_at`. |
+| Staging | `staging` | `staging.b<batch_id>` | Typed columns from the discovered column metadata; type-invalid rows are rejected, never written. |
+| Analytics | `analytics` | `analytics.dt<data_table_id>` | Published, validated content per data table; the name is stable across syncs. |
+
+Publication rules (plan §5.2/§9.2):
+
+- Only a `running` batch whose staging row count matches its persisted
+  counters (`records_read == records_written + records_rejected`) can be
+  published; anything else raises `Ingestion::BatchPublisher::PublicationError`
+  and leaves the previous analytics table untouched.
+- The swap is one transaction that replaces the content in place (DELETE +
+  INSERT under an ACCESS EXCLUSIVE lock), so a concurrent reader sees either
+  the old or the new content — never a partial batch and never a missing
+  table. (The swap leaves dead tuples behind; plan a VACUUM/pack strategy
+  with the performance work in H-05.)
+- The staging table is dropped after a successful publish and left in place
+  after a failure for inspection (`discard_staging!` removes it explicitly).
+- These tables are runtime DDL, not Rails migrations; `bin/rails db:drop`
+  removes them with the databases.
+
 ## Cleanup
 
 - Drop the local databases: `bin/rails db:drop`.

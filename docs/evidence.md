@@ -942,3 +942,90 @@ place for I-05; `metadata` JSONB for pipeline bookkeeping.
   `RecordNotUnique` for duplicate enqueues (I-09 AC 3).
 - `SyncJob.metadata` is free-form JSONB for pipeline bookkeeping; I-04
   defines its contents.
+
+## I-03 — Storage layers + atomic batch publisher (2026-12-23)
+
+**What was implemented:** The three logical storage layers of plan §5.1 as
+separate PostgreSQL schemas (`raw`, `staging`, `analytics`) inside the same
+instance as the metadata — the recorded decision default (plan §25.2 #1,
+handoff §6; confirm before H-06). `Ingestion::SchemaManager` owns the naming
+and creation conventions: raw tables keyed by source+batch
+(`raw.s<source>_b<batch>`) with NOT NULL provenance columns
+(`data_source_id`, `ingestion_batch_id`, `extracted_at`, AC 1); typed staging
+tables per batch (`staging.b<batch>`) shaped by the discovered column
+metadata, with unknown source types degrading to text; one analytics table
+per data table (`analytics.dt<table>`). `Ingestion::BatchPublisher` owns the
+batch storage lifecycle: `stage_rows` loads rows into the typed staging table
+with one savepoint per row and parameter binding, counting type-invalid rows
+as rejected instead of writing them (AC 2); `publish!` refuses anything but a
+running batch whose staging row count and counters are fully accounted for
+(AC 4) and swaps the content atomically (AC 3); `discard_staging!` cleans up
+a failed batch's staging table.
+
+**Key decisions:**
+1. **In-place content swap, not rename swap.** The first design swapped
+   tables by rename (`ALTER TABLE ... RENAME` twice in one transaction). The
+   concurrent-reader integration spec proved a reader that waits through the
+   swap fails with "relation does not exist" — its resolved relation is
+   dropped at commit. The published design replaces content in place (DELETE
+   + INSERT under an ACCESS EXCLUSIVE lock in one transaction): the relation
+   object never disappears, so a blocked reader sees the old content via
+   MVCC and a post-commit reader sees the new — never partial, never missing
+   (AC 3). Trade-off: dead tuples accumulate per publish; VACUUM/pack
+   strategy is deferred to H-05 (recorded in README).
+2. **Publication guards.** `publish!` requires `status == "running"`,
+   staging row count == `records_written`, and
+   `records_read == records_written + records_rejected`; otherwise
+   `PublicationError` and the previous analytics content stays untouched
+   (AC 4). A mid-swap failure (e.g. staging shape drifted from the live
+   analytics table) rolls the transaction back to the old content.
+3. **The publisher never mutates the batch record** — it returns observed
+   counts; the I-04 pipeline persists them before publication.
+4. **Identifier safety:** every storage name is generated from internal ids
+   or validated against the connector identifier regex, then adapter-quoted
+   (`quote_table_name`/`quote_column_name`/`quote_schema_name`) before any
+   statement; row values are bound as parameters. Brakeman reports no new
+   warnings (the quoting methods are recognized as sanitizing).
+5. **Runtime DDL, not migrations:** the storage schemas/tables are created
+   at ingestion time, not by Rails migrations; documented in README.
+
+**Changed files and responsibility:**
+- `app/services/ingestion/schema_manager.rb` — schemas, naming conventions, raw/staging DDL, type map, existence/drop helpers.
+- `app/services/ingestion/batch_publisher.rb` — staging load with per-row rejection counting, validated atomic publication, staging cleanup.
+- `spec/services/ingestion/schema_manager_spec.rb` — naming, typed DDL, provenance columns, identifier rejection.
+- `spec/services/ingestion/batch_publisher_spec.rb` — staging rejection counting, publication guards, failure injection, concurrent-reader atomicity (non-transactional example).
+- `README.md` — storage-layer conventions section (schemas, naming, publication rules, cleanup).
+- `.rubocop.yml` — extended the existing integration-spec exclusions (`RSpec/MultipleExpectations`, `RSpec/ExampleLength`) to `spec/services/ingestion/**/*`, same rationale as D-03/D-05 (integration specs against the real local database).
+
+**Deviations from the contract and reasons:**
+1. `.rubocop.yml` is outside the item's listed files — exclusion extension
+   follows the recorded D-05 precedent; no cop disabled.
+2. `stage_rows` lives in `BatchPublisher` rather than a separate loader
+   service — the item's file list has only two service files, and staging
+   load + publication are one batch lifecycle. The I-04 importer will call
+   it.
+3. Raw-layer row loading is NOT implemented here (only the raw table
+   contract with its provenance columns): loading raw rows is the I-04
+   importer's job; AC 1 is satisfied by the NOT NULL provenance DDL.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/ingestion` → exit 0, 23 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 465 examples, 0 failures (baseline 377 after D-05 + I-01/I-02; +23 from this item).
+- `bundle exec rubocop` → exit 0, 117 files, no offenses.
+- `bundle exec brakeman` → exit 0, 1 warning (the pre-existing, ignored T-03 mass-assignment note); no new warnings.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Concurrent-reader spec run 5× consecutively → stable, 0 failures.
+- No new gems (no dependency changes).
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access
+  (root is auth_socket-only; sudo needs the user's password) — unchanged
+  this session; must complete before any MySQL ingestion path.
+- I-04 wires the pipeline: extract → raw insert (raw table contract is
+  ready) → `stage_rows` → `publish!` → batch state updates; it must persist
+  counters before calling `publish!` and handle `PublicationError`.
+- Dead tuples from the in-place swap: plan a VACUUM/repack strategy with
+  H-05 (noted in README).
+- The analytics same-instance decision default must be confirmed before
+  H-06 (deployment).
