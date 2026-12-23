@@ -1235,7 +1235,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] I-08 — REST API connector (pagination, auth, rate limits).
 - [x] I-09 — Reliability: retries, dead-letter, cancellation.
 - [x] I-10 — Sync operations UI.
-- [ ] S-01 — Dataset + DatasetVersion.
+- [x] S-01 — Dataset + DatasetVersion.
 - [ ] S-02 — Dimensions + metrics (controlled aggregations).
 - [ ] S-03 — Dataset relationships + validation.
 - [ ] S-04 — Dataset materialization + refresh.

@@ -60,6 +60,41 @@ RSpec.describe "Cross-tenant isolation", type: :request do
     end
   end
 
+  describe "Dataset (S-01)" do
+    # Datasets are the analyst's modeling unit, so the least authorized role
+    # is analyst, not admin.
+    it_behaves_like "a tenant-isolated resource", actor_role: "analyst" do
+      let(:resource_sym) { :dataset }
+      # Two organizations each own a dataset with the same name — the
+      # identically named resources of plan §19.2 case 1.
+      let(:resource_attrs) { { name: "Sales" } }
+      let(:collection_path) { datasets_path }
+      let(:member_path) { ->(dataset) { dataset_path(dataset) } }
+      let(:create_params) do
+        { dataset: { name: "Sales", definition_json: {}.to_json } }
+      end
+      let(:update_params) { { dataset: { name: "Renamed Dataset" } } }
+      let(:own_marker) { dataset_path(own_resource) }
+      let(:foreign_marker) { dataset_path(foreign_resource) }
+    end
+
+    it "rejects a definition referencing another organization's data table (AC 3)" do
+      organization = create(:organization)
+      actor = create(:user)
+      create(:membership, organization: organization, user: actor, role: "analyst")
+      sign_in actor
+      foreign_table = create(:data_table)
+
+      expect do
+        post datasets_path, params: { dataset: { name: "Thief",
+                                                 definition_json: { source_tables: [ foreign_table.id ] }.to_json } }
+      end.not_to change(Dataset, :count)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("references a table outside this organization")
+    end
+  end
+
   describe "same-named organizations (plan §19.2 case 1)" do
     it "keeps two identically named organizations independent" do
       owner_a = create(:user)

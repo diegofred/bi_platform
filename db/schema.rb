@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_220001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_230001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -50,6 +50,37 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_220001) do
     t.index ["data_source_id", "table_name"], name: "index_data_tables_on_data_source_and_table_name", unique: true
     t.index ["data_source_id"], name: "index_data_tables_on_data_source_id"
     t.index ["organization_id"], name: "index_data_tables_on_organization_id"
+  end
+
+  create_table "dataset_versions", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "dataset_id", null: false
+    t.integer "version", null: false
+    t.jsonb "definition_snapshot", default: {}, null: false
+    t.jsonb "schema_snapshot", default: {}, null: false
+    t.bigint "created_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_by_id"], name: "index_dataset_versions_on_created_by_id"
+    t.index ["dataset_id", "version"], name: "index_dataset_versions_on_dataset_id_and_version", unique: true
+    t.index ["dataset_id"], name: "index_dataset_versions_on_dataset_id"
+    t.index ["organization_id"], name: "index_dataset_versions_on_organization_id"
+  end
+
+  create_table "datasets", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.string "name", null: false
+    t.string "slug", null: false
+    t.text "description"
+    t.jsonb "definition", default: {}, null: false
+    t.string "materialization_strategy", default: "materialized_table", null: false
+    t.integer "refresh_interval"
+    t.string "status", default: "draft", null: false
+    t.integer "current_version", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["organization_id", "slug"], name: "index_datasets_on_organization_id_and_slug", unique: true
+    t.index ["organization_id"], name: "index_datasets_on_organization_id"
   end
 
   create_table "ingestion_batches", force: :cascade do |t|
@@ -135,6 +166,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_220001) do
   add_foreign_key "data_sources", "organizations"
   add_foreign_key "data_tables", "data_sources"
   add_foreign_key "data_tables", "organizations"
+  add_foreign_key "dataset_versions", "datasets"
+  add_foreign_key "dataset_versions", "organizations"
+  add_foreign_key "dataset_versions", "users", column: "created_by_id"
+  add_foreign_key "datasets", "organizations"
   add_foreign_key "ingestion_batches", "data_sources"
   add_foreign_key "ingestion_batches", "data_tables"
   add_foreign_key "ingestion_batches", "organizations"

@@ -1750,3 +1750,94 @@ visibility (Analyst+), Viewers denied both.
 - The history cap (50) is a hard page bound; real pagination is deferred
   until a listing convention exists app-wide.
 - S-01 (Dataset + DatasetVersion) is next in §7 order.
+
+## S-01 — Dataset + DatasetVersion (2026-12-23)
+
+**What was implemented:** The versioned modeling unit of plan §7.3/§10.
+`Dataset` (organization-owned, name + generated URL-safe slug, description,
+`definition` JSONB, `materialization_strategy` enum defaulting to the
+recorded S-04 default `materialized_table`, `refresh_interval`, `status`
+enum draft/active/stale, `current_version`) and `DatasetVersion`
+(append-only immutable snapshots: `definition_snapshot`, `schema_snapshot`,
+`created_by`). Every definition change appends the next version inside the
+same transaction as the save (a failed version write rolls the change back),
+`current_version` always points at the newest one, and unrelated attribute
+changes do not version. The definition's `source_tables` (array of
+DataTable ids) is validated against the organization's own DataTables, so a
+dataset can never reference another org's analytics table (AC 3). Minimal
+HTML+JSON CRUD per §15 routes with Pundit gating: Owner/Admin/Analyst act,
+Viewer is denied on every dataset action (sharing arrives with dashboards).
+
+**Changed files and responsibility:**
+- `db/migrate/20261223230000_create_datasets.rb` — datasets table (unique index `(organization_id, slug)`).
+- `db/migrate/20261223230001_create_dataset_versions.rb` — dataset_versions table (unique index `(dataset_id, version)`, nullable created_by FK to users).
+- `app/models/dataset.rb` — model: enums, slug generation, definition validation (tenant-scoped source_tables), transactional versioning, `source_tables` resolution, form helper.
+- `app/models/dataset_version.rb` — immutable snapshot model (`readonly?` once persisted).
+- `app/models/organization.rb` — additive `has_many :datasets, dependent: :destroy` (required for the tenant-scoped collection; no behavior change to prior items).
+- `app/controllers/datasets_controller.rb` — CRUD per §15; tenant-scoped lookup (foreign id → 404); definition arrives as a JSON textarea parsed server-side; `created_by` set from Current.user; organization_id never permitted.
+- `app/policies/dataset_policy.rb` — all actions `model_data?` (Owner/Admin/Analyst), Viewer denied; Scope filters by Current.organization.
+- `config/routes.rb` — `resources :datasets` (§15.1).
+- `app/views/datasets/{index,show,new,edit,_form}.html.erb` — minimal CRUD UI with version history and source tables on show.
+- `spec/factories/datasets.rb`, `spec/models/{dataset,dataset_version}_spec.rb`, `spec/requests/datasets_spec.rb`, `spec/requests/tenant_isolation_spec.rb` (Dataset harness block + cross-tenant definition rejection), `db/schema.rb` (migration output).
+
+**Deviations from the contract and reasons:**
+1. **Files beyond the listed set:** `app/models/organization.rb` (additive
+   association required for `Current.organization.datasets`), `config/routes.rb`
+   (required by "CRUD per §15"), `spec/factories/datasets.rb` (factory
+   convention), `db/schema.rb` (migration output). No interface, permission
+   or behavior of previously completed items was altered.
+2. **`dependent: :delete_all` for dataset_versions:** versions are readonly
+   at the model level, so the standard destroy cascade would raise; deleting
+   a dataset removes its history outright (documented in the model).
+3. **`db:rollback` + re-migrate check not run:** the command was declined in
+   this session; both migrations applied cleanly via `bin/rails db:migrate`
+   (exit 0) and the full suite runs against the resulting schema.
+4. **D-04 (MySQL) skipped this session** (first unchecked §7 item): still
+   blocked on local MySQL admin access (root is auth_socket-only; sudo needs
+   the user's password), the same blocker recorded since the D-05 session.
+   S-01 was taken as the next eligible item per the skill's skip rule.
+
+**Validation commands and results:**
+- `bin/rails db:migrate` → exit 0 (both migrations applied).
+- `bundle exec rspec spec/models/dataset_spec.rb spec/models/dataset_version_spec.rb spec/requests/datasets_spec.rb spec/requests/tenant_isolation_spec.rb` → exit 0, 66 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, **720 examples, 0 failures** (baseline before this item: 654 examples, 0 failures).
+- `bundle exec rubocop` → exit 0, 158 files, no offenses.
+- `bundle exec brakeman` → exit 0; 1 security warning, identical to the
+  pre-change baseline (verified by stashing: 1 before, 1 after — the
+  pre-existing I-03 `SchemaManager` SQL warning).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- Dependency changes: none (no new gems). Interface changes: none declared
+  beyond the new Dataset surface. Permission changes: the new dataset
+  actions only (this item's scope).
+
+**Manual-check steps (HTML CRUD surface):**
+1. Sign in as an Analyst of an organization with a synced source; visit
+   `/datasets` → empty list with a "New dataset" link.
+2. Click "New dataset", fill name "Sales", paste definition JSON
+   `{"source_tables": [<id of a discovered table>]}` and submit → redirected
+   to the dataset page showing status draft, strategy materialized_table,
+   current version 1, the definition pretty-printed, the referenced table
+   name, and one version row attributed to your user.
+3. Edit the dataset, change the definition JSON, save → the show page now
+   reports current version 2 and lists two version rows; the version 1 row
+   is unchanged.
+4. Edit again with invalid JSON (`{nope`) → the form re-renders with
+   "Definition must be valid JSON." and nothing is persisted.
+5. Paste a definition referencing another organization's table id → the
+   form re-renders with "Definition references a table outside this
+   organization".
+6. Sign in as a Viewer: `/datasets` redirects to root with "You are not
+   allowed to perform this action."; direct GET of a dataset URL is denied
+   the same way.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access — must
+  complete before any MySQL ingestion path (I-04+ for mysql sources).
+- Pre-existing brakeman medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table` (baseline 23aa9e3) — owner
+  follow-up as recorded since I-03.
+- The definition contract (`source_tables` ids) is the S-01 baseline;
+  S-02 (dimensions/metrics) and S-03 (relationships) extend it, and S-04's
+  builder consumes it — schema_snapshot currently mirrors the referenced
+  DataTables' columns_metadata.
+- S-02 (Dimensions + metrics) is next in §7 order.

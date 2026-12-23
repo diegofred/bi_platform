@@ -14,6 +14,7 @@ Rails.application.routes.draw do
       resource :sync_configuration, only: %i[ edit update ], controller: "sync_configurations"
     end
   end
+  resources :datasets
   # I-06 — CSV upload for csv-adapter sources (file ingestion is never
   # processed in-request; the controller only validates, stores and enqueues).
   post "data_sources/:data_source_id/upload" => "data_source_uploads#create",

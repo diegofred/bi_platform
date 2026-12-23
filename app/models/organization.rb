@@ -4,6 +4,8 @@ class Organization < ApplicationRecord
   has_many :memberships, dependent: :destroy
   has_many :users, through: :memberships
   has_many :data_sources, dependent: :destroy
+  # S-01 — datasets are organization-owned; their rows go away with the org.
+  has_many :datasets, dependent: :destroy
 
   validates :name, presence: true
   validates :slug, presence: true, uniqueness: true,

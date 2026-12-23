@@ -1,0 +1,52 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1><%= @dataset.name %></h1>
+
+<p><%= @dataset.description %></p>
+
+<dl>
+  <dt>Status</dt>
+  <dd><%= @dataset.status %></dd>
+  <dt>Materialization strategy</dt>
+  <dd><%= @dataset.materialization_strategy %></dd>
+  <dt>Refresh interval</dt>
+  <dd><%= @dataset.refresh_interval.presence || "—" %></dd>
+  <dt>Current version</dt>
+  <dd><%= @dataset.current_version %></dd>
+</dl>
+
+<h2>Definition</h2>
+<pre><%= JSON.pretty_generate(@dataset.definition) %></pre>
+
+<h2>Source tables</h2>
+<ul>
+  <% @dataset.source_tables.each do |table| %>
+    <li><%= table.table_name %></li>
+  <% end %>
+</ul>
+
+<h2>Versions</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Version</th>
+      <th>Created by</th>
+      <th>Created at</th>
+    </tr>
+  </thead>
+  <tbody>
+    <% @dataset.dataset_versions.order(:version).each do |version| %>
+      <tr>
+        <td><%= version.version %></td>
+        <td><%= version.created_by&.email_address || "—" %></td>
+        <td><%= version.created_at %></td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<% if policy(@dataset).update? %>
+  <p><%= link_to "Edit", edit_dataset_path(@dataset) %></p>
+<% end %>
+<%= link_to "Back", datasets_path %>
