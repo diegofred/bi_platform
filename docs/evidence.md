@@ -1373,3 +1373,146 @@ considered: none with a materially smaller dependency footprint.
 - The upload store root (`tmp/csv_uploads`) is process-local and now serves both file adapters; the multi-node deployment note from I-06 applies unchanged.
 - XLSX extraction memory is bounded by the workbook itself (roo parses the selected sheet eagerly); the 10 MB upload cap bounds it. If larger workbooks are ever needed, revisit with streaming OOXML parsing — out of MVP scope.
 - I-08 (REST API connector) is next in §7 order; it reuses the I-04 pipeline shape and D-07 guards.
+
+## I-08 — REST API connector (pagination, auth, rate limits) — 2026-12-23
+
+**What was implemented:** `Connectors::RestApi`, the generic API source — one
+parameterized connector implementing the six-operation contract (plan §8.1/§8.2)
+against a paginated JSON API. Configuration: `base_url`, collection `path`,
+pagination strategy `page` (default) / `cursor` / `link` (next-page URL), the
+response envelope `data_key`, and tuning keys (`page_param`, `per_page_param`,
+`per_page`, `start_page`, `cursor_param`, `cursor_key`, `link_key`,
+`max_retries`, `retry_backoff_s`, `max_rows`, `max_response_bytes`). Auth per the
+recorded MVP decision (plan §25.2 #4): `auth_type` `none`/`api_key` (configurable
+header, default `X-API-Key`) / `bearer`; secrets live in the encrypted
+credentials attribute and are sent as headers only. Every outbound request goes
+through the D-07 `ConnectionGuard` (SSRF validation with the organization's host
+allowlist read from the tenant context, pinned IPs, forced TLS verification,
+bounded timeouts, response-size and row caps); next links are followed only when
+they point at the configured host. 429 responses honor `Retry-After` (bounded at
+60 s) or exponential backoff and retry up to `max_retries`; a persistent 429
+raises a safe `QueryError` so the pipeline fails the batch terminally (I-09
+consumes it). Redirects are never followed. Incremental extraction consumes the
+I-05 cursor shape (`{column:, value:}`) with client-side `updated_at` filtering
+and per-batch ordering by the cursor column so the pipeline checkpoint is the
+batch maximum. Discovery infers information_schema-style column types from a
+bounded sample (native JSON types + string patterns, same conventions as the CSV
+connector). The DataSource form gains guided REST fields (base URL, path,
+pagination, page size, auth type, API key / bearer token) posting into the same
+configuration/credentials; blank guided values keep stored ones and the advanced
+JSON textareas still win when filled.
+
+**Changed files and responsibility:**
+- `app/services/connectors/rest_api.rb` — the connector (contract + auth + three
+  pagination strategies + 429 backoff + incremental cursor + guard integration +
+  type inference).
+- `app/views/data_sources/_form.html.erb` — guided REST configuration fields
+  (rendered for a saved rest_api source; write-only credential fields).
+- `app/controllers/data_sources_controller.rb` — guided (nested-hash) fields
+  merge non-blank values over the existing configuration/credentials; the JSON
+  textareas remain full replacements (pre-existing behavior unchanged).
+- `app/jobs/ingest_data_table_job.rb`, `app/jobs/normalize_ingestion_batch_job.rb`
+  — the server-side organization re-resolution now also sets
+  `Current.organization`, so the tenant context spans the whole pipeline and the
+  connector layer reads the organization's connector host allowlist from it.
+- `spec/rails_helper.rb` — WebMock enabled (`allow_localhost: true`, so the D-07
+  real-socket specs keep their raw TCPServer endpoints).
+- `Gemfile`/`Gemfile.lock` — `webmock 6.0.0` (test group; the item's contract
+  names "WebMock or Rack app" for the stub HTTP server).
+- Specs: `spec/services/connectors/rest_api_spec.rb` (43), 
+  `spec/jobs/rest_api_ingestion_spec.rb` (3: full-refresh e2e through the I-04
+  pipeline against the stub API, idempotent second sync, discovery job wiring),
+  `spec/requests/data_source_rest_fields_spec.rb` (5).
+
+**Acceptance criteria status:**
+1. Full pagination walk against a stub API with 3 pages; counters match —
+   connector spec (25 rows over 3 pages, 3 requests) and pipeline e2e
+   (`records_read == records_written == 25`, sync succeeded). ✅
+2. 429 triggers backoff and retry within limits; persistent 429 fails the batch
+   terminally — `Retry-After` honored, exponential backoff otherwise, raises
+   after `max_retries` retries (request count asserted); the pipeline's
+   fail-batch handling is the existing I-04 machinery. ✅
+3. Auth credentials encrypted (D-01) and never logged — request spec asserts the
+   raw ciphertext column excludes the plaintext; connector spec asserts the log
+   stays free of the bearer token on failure. ✅
+4. Incremental run with `updated_at` cursor fetches only newer records (stub). ✅
+5. SSRF guard (D-07) applies to configured base URLs — metadata/private targets
+   refused, allowlisted loopback works, next links restricted to the configured
+   host. ✅
+
+**Deviations from the allowed-files list (with reasons):**
+- `data_sources_controller.rb`: guided fields post as nested hashes; without a
+  merge rule, a blank guided credential field would clobber the stored secret on
+  edit (D-01 AC 2's "blank keeps stored" extended to the guided fields). No
+  pre-existing behavior changed — nothing posted nested hashes before (all
+  existing specs use the JSON textareas and pass unmodified).
+- `ingest_data_table_job.rb` / `normalize_ingestion_batch_job.rb`: the D-07
+  design ("connectors construct one guard per organization") needs the
+  organization's allowlist at connector-build time; the stage jobs re-resolved
+  the organization but never set `Current.organization`, so the tenant context
+  did not span the pipeline. Setting it is behavior-preserving (nothing else in
+  the ingest path reads it; all pre-existing specs pass unmodified).
+- `spec/rails_helper.rb` + `webmock` gem: the item's "stub HTTP server" —
+  WebMock chosen over a hand-rolled Rack server; `allow_localhost: true` keeps
+  the three D-07 real-socket specs untouched and green.
+- Guided fields render server-side only for a saved rest_api source (the adapter
+  select does not re-render them client-side); on `new`, the JSON textareas
+  remain the entry point until the source exists. Recorded as a known UX
+  limitation, not a data-integrity one.
+- D-04 (MySQL) remains the first unchecked §7 line but stays blocked on local
+  MySQL admin access (unchanged across sessions; the sudo probe was declined
+  this run), so this run took the next item per the skill's blocked-item rule.
+
+**Validation (exact commands, exit codes, counts):**
+- Local services before editing: `pg_isready` → accepting; `redis-cli ping` →
+  PONG; MySQL server reachable but admin access unavailable (D-04 blocker).
+- `bundle exec rspec spec/services/connectors/rest_api_spec.rb` → exit 0, 43
+  examples, 0 failures.
+- `bundle exec rspec spec/jobs/rest_api_ingestion_spec.rb
+  spec/requests/data_source_rest_fields_spec.rb` → exit 0, 8 examples, 0
+  failures.
+- `bundle exec rspec` → exit 0, **646 examples, 0 failures** (51 new examples;
+  the pre-existing 595 all pass unmodified — no spec weakened or deleted).
+- `bundle exec rubocop` → exit 0, 143 files, no offenses.
+- `bundle exec brakeman` → exit 3 with exactly **1 pre-existing warning**
+  (`Ingestion::SchemaManager#create_staging_table` line 102, present at baseline
+  23aa9e3); nothing new from this item.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Dependency change: `webmock 6.0.0` (test group only) as declared by the item
+  contract. No interface changes beyond the declared connector (the registry
+  already mapped `rest_api` → `Connectors::RestApi`); no permission changes.
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails db:prepare`; sign
+   in as an Owner/Admin; create a data source with adapter `rest_api`.
+2. On the edit page: "REST API configuration" shows Base URL, Collection path,
+   Pagination, Page size, Auth type, API key and Bearer token fields.
+3. Fill Base URL `https://jsonplaceholder.typicode.com`, path `/posts`,
+   pagination `page`, auth `none`, save → configuration JSON shows the guided
+   values; the credential fields never render a stored secret.
+4. Run "Test connection" → success (or a safe, secret-free error for a wrong
+   base URL); run "Discover schema" → the table `posts` appears with typed
+   columns (id integer, userId integer, title text, body text).
+5. Select the table for ingestion and sync → a succeeded sync whose batch
+   counters match the API's row count; the analytics table holds the posts.
+6. Configure a source with base URL `http://169.254.169.254` (cloud metadata) →
+   test connection fails with a safe "blocked range" error and no request
+   leaves the host.
+7. Set an organization connector host allowlist entry for `127.0.0.1` (Owner/
+   Admin settings) and point a source at a local API → the guard allows it; the
+   same source in an organization without the allowlist entry is refused.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access — must
+  complete before any MySQL ingestion path (I-04+ for mysql sources).
+- Pre-existing brakeman medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table` (baseline 23aa9e3) — owner
+  follow-up as recorded since I-03.
+- Incremental REST sync filters client-side against the start cursor only, so
+  the final checkpoint is the last batch's maximum; an unsorted API can make a
+  later run re-read a small window (safe: merge publication is idempotent).
+  Server-side cursor params (`updated_after`) can be added per-API later.
+- Guided form fields are server-rendered; switching the adapter select does not
+  re-render them client-side (JSON textareas remain the universal entry).
+- I-09 (retries, dead-letter, cancellation) is next in §7 order.

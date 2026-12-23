@@ -10,7 +10,11 @@ class IngestDataTableJob < ApplicationJob
     batch = IngestionBatch.find_by(id: ingestion_batch_id)
     return if batch.nil? || batch.terminal?
 
-    TenantContext.resolve_organization!(batch.organization_id)
+    # I-08 — Current.organization is set alongside the server-side
+    # re-resolution (T-02), so the tenant context spans the whole pipeline:
+    # the connector layer reads the organization's connector host allowlist
+    # from it (D-07). Nothing else consumes it here.
+    Current.organization = TenantContext.resolve_organization!(batch.organization_id)
     Ingestion::Orchestrator.extract_and_stage!(batch)
     NormalizeIngestionBatchJob.perform_later(batch.id)
   rescue StandardError => e

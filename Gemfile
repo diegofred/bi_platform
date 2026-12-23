@@ -70,3 +70,5 @@ gem "csv", ">= 3.3"
 gem "marcel", ">= 1.2"
 
 gem "roo", ">= 4.0"
+
+gem "webmock", ">= 6.0", group: :test

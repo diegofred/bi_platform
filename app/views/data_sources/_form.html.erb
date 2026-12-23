@@ -15,12 +15,60 @@
     <%= form.label :adapter_type, "Adapter" %>
     <%= form.select :adapter_type, DataSource::ADAPTER_TYPES, selected: data_source.adapter_type %>
   </div>
+  <%# I-08 — guided configuration fields for the REST API adapter; they post
+      into the same configuration/credentials the connector reads. Blank
+      values keep the stored ones (write-only credentials, D-01 AC 2). The
+      JSON textareas below remain the advanced/complete form and win when
+      filled. Rendered server-side for a saved rest_api source (or a
+      validation re-render); the adapter select does not re-render them
+      client-side. %>
+  <% if data_source.adapter_type == "rest_api" %>
+    <fieldset>
+      <legend>REST API configuration</legend>
+      <div>
+        <%= label_tag "data_source[configuration][base_url]", "Base URL" %>
+        <%= text_field_tag "data_source[configuration][base_url]", data_source.configuration["base_url"],
+                           placeholder: "https://api.example.com" %>
+      </div>
+      <div>
+        <%= label_tag "data_source[configuration][path]", "Collection path" %>
+        <%= text_field_tag "data_source[configuration][path]", data_source.configuration["path"],
+                           placeholder: "/items" %>
+      </div>
+      <div>
+        <%= label_tag "data_source[configuration][pagination]", "Pagination" %>
+        <%= select_tag "data_source[configuration][pagination]",
+                       options_for_select(%w[page cursor link], data_source.configuration["pagination"] || "page") %>
+      </div>
+      <div>
+        <%= label_tag "data_source[configuration][per_page]", "Page size" %>
+        <%= number_field_tag "data_source[configuration][per_page]", data_source.configuration["per_page"],
+                             min: 1, placeholder: 100 %>
+      </div>
+      <div>
+        <%= label_tag "data_source[configuration][auth_type]", "Auth type" %>
+        <%= select_tag "data_source[configuration][auth_type]",
+                       options_for_select(%w[none api_key bearer], data_source.configuration["auth_type"] || "none") %>
+      </div>
+      <div>
+        <%= label_tag "data_source[credentials][api_key]", "API key" %>
+        <%# Write-only: the stored secret is never rendered back (D-01 AC 2). %>
+        <%= password_field_tag "data_source[credentials][api_key]", nil, autocomplete: "off",
+                               placeholder: data_source.persisted? ? "Leave blank to keep the stored key" : nil %>
+      </div>
+      <div>
+        <%= label_tag "data_source[credentials][bearer_token]", "Bearer token" %>
+        <%= password_field_tag "data_source[credentials][bearer_token]", nil, autocomplete: "off",
+                               placeholder: data_source.persisted? ? "Leave blank to keep the stored token" : nil %>
+      </div>
+    </fieldset>
+  <% end %>
   <div>
-    <%= form.label :configuration_json, "Configuration (JSON)" %>
+    <%= form.label :configuration_json, "Advanced configuration (JSON — overrides the fields above)" %>
     <%= form.text_area :configuration_json, rows: 5 %>
   </div>
   <div>
-    <%= form.label :credentials_json, "Credentials (JSON)" %>
+    <%= form.label :credentials_json, "Advanced credentials (JSON — overrides the fields above)" %>
     <%# Write-only: the stored secret is never rendered back (D-01 AC 2). %>
     <%= form.text_area :credentials_json, rows: 3, autocomplete: "off",
                        placeholder: data_source.persisted? ? "Leave blank to keep the stored credentials" : nil %>

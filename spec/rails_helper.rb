@@ -9,6 +9,13 @@ abort("The Rails environment is running in production mode!") if Rails.env.produ
 # return unless Rails.env.test?
 require 'rspec/rails'
 require 'factory_bot_rails'
+# I-08 — WebMock stubs the HTTP layer for the REST API connector specs (the
+# item's "stub HTTP server"); unstubbed outbound HTTP fails loudly, which is
+# also a safety net for the SSRF posture.
+require 'webmock/rspec'
+# Local real-socket specs (the D-07 fake-endpoint guards) keep their raw
+# TCPServer connections; everything unstubbed beyond localhost fails loudly.
+WebMock.disable_net_connect!(allow_localhost: true)
 # Add additional requires below this line. Rails is not loaded until this point!
 
 # Requires supporting ruby files with custom matchers and macros, etc, in

@@ -96,8 +96,7 @@ class DataSourcesController < ApplicationController
 
       source.name = form["name"] if form["name"]
       source.adapter_type = form["adapter_type"] if form["adapter_type"].present?
-      source.configuration = form["configuration"] if form["configuration"].is_a?(Hash)
-      source.credentials = form["credentials"] if form["credentials"].is_a?(Hash)
+      assign_guided_fields(source, form)
 
       source.configuration = JSON.parse(form["configuration_json"]) if form["configuration_json"].present?
       source.credentials = JSON.parse(form["credentials_json"]) if form["credentials_json"].present?
@@ -105,5 +104,21 @@ class DataSourcesController < ApplicationController
     rescue JSON::ParserError
       source.errors.add(:base, "Configuration and credentials must be valid JSON.")
       false
+    end
+
+    # I-08 — the REST adapter's guided form fields post as nested
+    # configuration/credentials hashes. Their blank value means "keep the
+    # stored one" (write-only credentials, D-01 AC 2), so non-blank values
+    # merge over the existing configuration instead of replacing it. The
+    # advanced JSON textareas (applied below) remain full replacements.
+    def assign_guided_fields(source, form)
+      if form["configuration"].is_a?(Hash)
+        guided = form["configuration"].reject { |_, value| value.to_s.strip.blank? }
+        source.configuration = (source.configuration || {}).merge(guided) if guided.any?
+      end
+      return unless form["credentials"].is_a?(Hash)
+
+      guided = form["credentials"].reject { |_, value| value.to_s.strip.blank? }
+      source.credentials = (source.credentials || {}).merge(guided) if guided.any?
     end
 end

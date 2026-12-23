@@ -12,7 +12,10 @@ class NormalizeIngestionBatchJob < ApplicationJob
     batch = IngestionBatch.find_by(id: ingestion_batch_id)
     return if batch.nil? || batch.terminal?
 
-    TenantContext.resolve_organization!(batch.organization_id)
+    # I-08 — same tenant-context completion as IngestDataTableJob: the
+    # re-resolved organization becomes Current.organization for the whole
+    # pipeline (the connector layer reads the host allowlist from it).
+    Current.organization = TenantContext.resolve_organization!(batch.organization_id)
     Ingestion::Orchestrator.publish!(batch)
   rescue StandardError => e
     # The orchestrator already marked the batch failed and recorded the
