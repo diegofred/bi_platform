@@ -24,6 +24,19 @@
   <%= button_to "Discover schema", discover_schema_data_source_path(@data_source), method: :post %>
 <% end %>
 
+<% if @data_source.csv? && policy(@data_source).upload? %>
+  <h2>Upload CSV file</h2>
+  <% if @data_source.configuration["original_filename"].present? %>
+    <p>Current file: <%= @data_source.configuration["original_filename"] %></p>
+  <% else %>
+    <p>No file uploaded yet.</p>
+  <% end %>
+  <%= form_with url: data_source_upload_path(@data_source), method: :post do |form| %>
+    <%= form.file_field :file, accept: ".csv,text/csv" %>
+    <%= form.submit "Upload and ingest" %>
+  <% end %>
+<% end %>
+
 <h2>Discovered tables</h2>
 <% if @data_source.data_tables.any? %>
   <p><%= link_to "Browse tables and select for ingestion", data_source_data_tables_path(@data_source) %></p>

@@ -14,6 +14,10 @@ Rails.application.routes.draw do
       resource :sync_configuration, only: %i[ edit update ], controller: "sync_configurations"
     end
   end
+  # I-06 — CSV upload for csv-adapter sources (file ingestion is never
+  # processed in-request; the controller only validates, stores and enqueues).
+  post "data_sources/:data_source_id/upload" => "data_source_uploads#create",
+       as: :data_source_upload
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # Health status on /up: 200 only when PostgreSQL and Redis both respond.

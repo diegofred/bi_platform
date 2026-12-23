@@ -36,6 +36,7 @@ module Ingestion
         record_sync_state!(batch)
         invalidate_query_cache!(batch)
         finalize_sync!(batch)
+        cleanup_source_file!(batch)
       rescue StandardError => e
         fail_batch!(batch, e, stage: STAGE_PUBLISH)
         raise
@@ -55,6 +56,7 @@ module Ingestion
         batch.update!(error_details: { "stage" => stage, "error" => message })
         BatchPublisher.new(batch).discard_staging!
         finalize_sync!(batch)
+        cleanup_source_file!(batch)
       end
 
       # Folds a terminal batch into its parent SyncJob: once no batch of the
@@ -100,6 +102,18 @@ module Ingestion
         Connectors::ConnectionGuard
           .sanitize(error.message.to_s, secrets: secrets)
           .first(500)
+      end
+
+      # I-06 — the uploaded file of a csv source is temporary: once the batch
+      # reaches a terminal state (succeeded or failed) the file is deleted, so
+      # no stale upload lingers and a later sync without a fresh upload fails
+      # safely instead of re-reading old content. Non-file sources are
+      # unaffected.
+      def cleanup_source_file!(batch)
+        return unless batch.data_source.adapter_type == "csv"
+
+        token = batch.data_source.configuration["file_token"]
+        CsvUploadStore.delete(token) if token.present?
       end
     end
   end

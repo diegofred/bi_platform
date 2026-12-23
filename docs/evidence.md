@@ -1222,3 +1222,78 @@ place.
   can produce ties.
 - I-08 will reuse this cursor shape for REST incremental sync; I-09 owns run-level
   locking, retries and cancellation.
+
+## I-06 — CSV connector + manual upload ingestion — 2026-12-23
+
+**What was implemented:** File-source ingestion end to end. `Connectors::Csv`
+implements the six-operation connector contract (plan §8.1/§8.2) against an uploaded
+CSV file: `test_connection`, `list_tables`, `describe_table` (header row respected,
+names normalized to storage identifiers, types inferred from a bounded 100-row
+sample into information_schema-style strings the typed staging layer consumes),
+`discover_schema`, `extract` (full only — a cursor is rejected loudly; streams
+bounded batches; hard 1,000,000-row cap), `capabilities`
+(`{incremental_sync: false, schema_discovery: true, pagination: false, read_only:
+true}`). The upload flow (`POST /data_sources/:data_source_id/upload`) validates
+before anything is stored or processed — extension, real content type sniffed from
+the bytes with Marcel (no extension hint, so an executable renamed .csv is
+rejected; generic text that Marcel reports as octet-stream is accepted only when
+the bytes are NUL-free valid UTF-8), 10 MB size cap, 100,000-row cap (counted by
+parsing, bounded work), no upload while a sync is active — then stores the file
+under a random 32-hex token in `tmp/csv_uploads`, records only the token + original
+filename + derived table name in the source configuration (never a path, so a
+tampered configuration cannot address files outside the store), and enqueues
+`CsvUploadIngestionJob`. The job re-validates tenant access server-side
+(DataSourceContext), discovers the file (creating/refreshing the DataTable with the
+inferred types), selects it for ingestion and hands over to the standard I-04 sync
+pipeline — CSV ingestion is exactly the same batch machinery as database sources.
+Once a batch reaches a terminal state the Orchestrator deletes the uploaded file
+(cleanup contract); a later sync without a fresh upload fails safely with "the
+uploaded CSV file is not available". No formula evaluation exists anywhere — every
+cell is treated as text data (spec asserts a `=1+1; DROP TABLE x` cell round-trips
+verbatim).
+
+**Changed files and responsibility:**
+- `app/services/connectors/csv.rb` — the connector (contract + type inference + streaming extract).
+- `app/services/csv_upload_store.rb` — token-based temp storage (store/resolve/delete; token regex is the path-traversal boundary).
+- `app/controllers/data_source_uploads_controller.rb` — upload validation + storage + enqueue (nothing in-request beyond that).
+- `app/jobs/csv_upload_ingestion_job.rb` — background discovery → select → sync.
+- `app/services/ingestion/orchestrator.rb` — `cleanup_source_file!` after terminal batch (succeeded via `publish!`, failed/cancelled via `fail_batch!`).
+- `app/policies/data_source_policy.rb` — `upload?` (same role matrix as `update?`).
+- `app/views/data_sources/show.html.erb` — upload form + current-file state for csv sources (hidden for unauthorized roles).
+- `config/routes.rb` — `POST /data_sources/:data_source_id/upload`.
+- `Gemfile`/`Gemfile.lock` — `csv` (item contract) and `marcel` (MIME sniffing; already locked at 1.2.1 as ActiveStorage's transitive dependency, promoted to direct).
+- Specs: `spec/services/connectors/csv_spec.rb` (25), `spec/requests/data_source_uploads_spec.rb` (11), `spec/jobs/csv_upload_ingestion_job_spec.rb` (7), `spec/system/csv_upload_spec.rb` (3).
+
+**Deviations from the allowed-files list (with reasons):**
+- `csv_upload_store.rb` (new service): the item lists only controller/views/job/specs; storage is a distinct security boundary (token→path resolution) and belongs outside the controller.
+- `data_source_policy.rb`: Pundit requires an `upload?` action method for `authorize @data_source, :upload?`; role matrix unchanged (Admin/Owner only).
+- `orchestrator.rb`: the item requires temp-file deletion after the batch; the Orchestrator is the single choke point where batches reach terminal state (both pipeline stages route failures through it).
+- `routes.rb`: required by the new uploads controller.
+- `marcel` gem beyond the item's `csv`: real content-type sniffing (AC 2's "wrong MIME" rejection) needs a sniffer; using the already-locked version adds no new code to the lockfile.
+
+**Validation (exact commands, exit codes, counts):**
+- Local services before editing: `pg_isready` → accepting; `redis-cli ping` → PONG. (D-04 was next in §7 order but remains blocked on local MySQL admin access — root is auth_socket-only, sudo needs the user's password — so it was skipped with that reason and I-06 was taken instead; no MySQL-path work was started.)
+- `bundle exec rspec spec/services/connectors spec/requests/data_source_uploads_spec.rb spec/jobs/csv_upload_ingestion_job_spec.rb spec/system/csv_upload_spec.rb` → exit 0, 134 examples, 0 failures.
+- `bundle exec rspec` → exit 0, **556 examples, 0 failures** (46 new examples from this item's four spec files; the pre-existing 510 all pass unmodified — no spec weakened or deleted).
+- `bundle exec rubocop` → exit 0, 135 files, no offenses (after autocorrecting 9 layout offenses in the new files).
+- `bundle exec brakeman -q` → exit 3 with exactly **1 pre-existing warning** (`Ingestion::SchemaManager#create_staging_table` line 102, present at baseline 23aa9e3 per the I-03/I-04/I-05 entries); nothing new from this item.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Interface/permission/dependency changes: new `upload?` policy action (declared above) and new route; no changes to previously completed items' interfaces — the Orchestrator change is additive (new private hook called at terminal states), all pre-existing specs pass unmodified.
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails db:prepare`; sign in as an Owner/Admin of an organization.
+2. Create a data source with adapter `csv` (name only; configuration/credentials can stay `{}`), open its page → "Upload CSV file" section shows "No file uploaded yet."
+3. Upload a text file whose name does not end in `.csv` → red alert "The file must have a .csv extension."; nothing stored.
+4. Upload an executable renamed `something.csv` → alert "The file content is not CSV (detected type: application/x-elf)." (or similar); nothing stored, no job enqueued.
+5. Upload a valid CSV (e.g. `id,name,amount\n1,Ada,10.5\n2,Grace,20`) → green notice "… uploaded; ingestion started."; the page now shows "Current file: <name>"; the request returns immediately (processing happens in the background job).
+6. After the Sidekiq worker finishes: the source shows a succeeded sync; "Discovered tables" lists `<file stem>` with typed columns (integer/text/numeric per content); `ls tmp/csv_uploads` → the uploaded file is gone (deleted after the batch).
+7. Upload the same file again → a second succeeded sync; the table still shows exactly the same row count (full-refresh swap, no duplicates).
+8. Sign in as an Analyst or Viewer → the upload section is not rendered; `POST /data_sources/<id>/upload` directly → redirected with "You are not allowed to perform this action." (server-side denial).
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access — must complete before any MySQL ingestion path (I-04+ for mysql sources).
+- Pre-existing brakeman medium-confidence SQL warning at `Ingestion::SchemaManager#create_staging_table` (baseline 23aa9e3) — owner follow-up as recorded in I-03..I-05.
+- CSV type inference degrades mixed columns to text by design; a column mis-typed by its first 100 rows can reject later rows at staging (counted as `records_rejected`, never silently written) — acceptable for the MVP, revisit with the owner if real files hit it.
+- The upload store root (`tmp/csv_uploads`) is process-local; if the app is later deployed multi-node (H-06), uploads need shared or object storage — noted for the deploy decision.
+- I-07 (XLSX) should reuse this exact upload/store/ingest shape; I-10 (sync operations UI) will surface the sync history created here.

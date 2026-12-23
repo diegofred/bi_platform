@@ -18,6 +18,10 @@ class DataSourcePolicy < ApplicationPolicy
 
   def discover_schema? = manage_resources?
 
+  # I-06 — uploading a CSV file replaces the source's file, which is an
+  # update of the source (same role matrix as update?).
+  def upload? = manage_resources?
+
   class Scope < ApplicationPolicy::Scope
     def resolve
       return scope.none if user.nil? || Current.organization.nil?

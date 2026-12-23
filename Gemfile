@@ -64,3 +64,7 @@ gem "rubocop-rspec", ">= 3.11", groups: [ :development, :test ], require: false
 gem "pundit", ">= 2.5"
 
 gem "capybara", ">= 3.40"
+
+gem "csv", ">= 3.3"
+
+gem "marcel", ">= 1.2"
