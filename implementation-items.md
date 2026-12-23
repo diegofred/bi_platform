@@ -1215,7 +1215,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] F-02 — RSpec/RuboCop/brakeman/bundler-audit + CI baseline.
 - [x] F-03 — Authentication.
 - [x] T-01 — Organization, Membership, roles.
-- [ ] T-02 — Tenant context (server-side resolution + scoping).
+- [x] T-02 — Tenant context (server-side resolution + scoping).
 - [ ] T-03 — Pundit policies + member management.
 - [ ] T-04 — Cross-tenant isolation harness.
 - [ ] D-01 — DataSource model, CRUD, credential encryption.

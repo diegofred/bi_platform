@@ -50,3 +50,61 @@ or behavior changes to previously completed items (F-01..F-03 untouched).
 **Open items / follow-ups:**
 - Verify `db:rollback STEP=2` + re-migrate for the two new migrations (declined this session).
 - T-02 will introduce `Current.organization` and tenant scoping; T-03 adds Pundit and the member-management surface. This item deliberately excludes both.
+
+## T-02 — Tenant context (2026-12-23)
+
+**What was implemented:** Server-side tenant resolution and scoping.
+`Current.organization` added to `CurrentAttributes`; a `TenantContext`
+controller concern sets it before every action, resolving the tenant only
+from the signed-in user's active memberships plus a signed
+`organization_id` cookie written exclusively by the server after membership
+validation (never from client-sent params/cookies/headers — plan §6.3).
+`scoped(model)` is the fail-closed default scope for tenant-owned models.
+`TenantContext.resolve_organization!` is the server-side re-resolution
+entry point background jobs must use (jobs receive `organization_id`
+explicitly). A minimal `POST /tenant_context` endpoint performs the
+server-validated organization switch; `GET /tenant_context` reports the
+resolved organization id (used by the specs and by the future org-switcher
+UI).
+
+**Changed files and responsibility:**
+- `app/models/current.rb` — adds the `organization` Current attribute (allowed file).
+- `app/controllers/concerns/tenant_context.rb` — new: `set_tenant_context` before_action, `resolve_organization` (memberships + signed cookie, re-validated every request), `scoped(model)` (fail-closed), `skip_tenant_context` opt-out, `TenantContext.resolve_organization!` for jobs (allowed file).
+- `spec/requests/tenant_context_spec.rb` — new: 12 examples covering all four acceptance criteria incl. forgery negatives (allowed file).
+- `app/controllers/tenant_contexts_controller.rb` — new (deviation): `show` (resolved org id) and `create` (server-validated switch, 403 for non-members, 404 for unknown ids).
+- `config/routes.rb` — deviation: `resource :tenant_context, only: %i[show create]` for the switch endpoint required by criterion 2.
+- `app/controllers/application_controller.rb` — deviation: `include TenantContext` so the context loads app-wide (criteria 1–3 are meaningless if only one controller resolves the tenant).
+- `app/models/user.rb` — deviation: `has_many :memberships`, required by the server-side membership validation the concern performs.
+
+**Acceptance criteria status:**
+1. Forged `organization_id` param, plain cookie and `X-Organization-Id` header never change `Current.organization` (negative request specs; the signed cookie rejects tampering and the membership is re-checked every request). ✅
+2. A member of orgs A and B switches only via `POST /tenant_context`, which validates the active membership server-side; the chosen org is reflected in `Current` on subsequent requests. Non-member → 403, unknown id → 404, disabled membership → 403. ✅
+3. `scoped(model)` filters by `Current.organization` and returns no records when no organization is resolved (fail-closed). ✅
+4. Jobs receive `organization_id` explicitly and re-resolve it server-side via `TenantContext.resolve_organization!` (raises `RecordNotFound` for unknown ids); spec demonstrates the pattern with an inline `ApplicationJob`. No tenant-owned jobs exist yet (first ones arrive in I-02+), which must use this entry point. ✅
+
+**Deviations from the contract and reasons:**
+- Four files outside the allowed list (controller, route, ApplicationController include, User association) — all are the minimal wiring required by criteria 1–2; the allowed list contains no route/controller files, yet criterion 2 requires a switch path and criterion 1/3 require app-wide resolution. No other changes.
+- The job re-validation spec lives in `spec/requests/tenant_context_spec.rb` (unit-style examples) instead of a separate job spec file, to stay within the allowed-files list.
+- Interface changes introduced by this item (declared): `GET/POST /tenant_context`, `TenantContext.resolve_organization!`, `scoped(model)`, `skip_tenant_context`, `Current.organization`, `User#memberships`. No changes to F-01..F-03/T-01 behavior (auth, org creation specs unchanged and green).
+- No new gems. Permission/security changes: none beyond this item's own mechanism (org switch denied server-side for non-members).
+
+**Validation commands and results:**
+- `bundle exec rspec spec/requests/tenant_context_spec.rb` → exit 0, 12 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 66 examples, 0 failures.
+- `bundle exec rubocop` → exit 0, 63 files, no offenses.
+- `bundle exec brakeman` → exit 0, no warnings.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0, no pending migrations (no new migrations in this item).
+- Regression caught and fixed during validation: reading `session[:organization_id]` loads the Rails session, which makes Rack re-commit the session cookie on every response and broke the F-03 pin `auth_sessions_spec.rb` ("invalidates the session and the cookie", extra `Set-Cookie`). Baseline check (`git stash` → spec green) confirmed the change introduced it. Fix: the organization choice lives in a dedicated signed cookie instead of the Rails session; F-03 spec green again.
+
+**Manual-check steps (org switching):**
+1. Preconditions: local PostgreSQL and Redis running; app started (`bin/rails server`); a user with memberships in two organizations (create a second org as the same user via `/organizations/new` after temporarily... or seed `Membership.create!(organization:, user:, role: "viewer", status: "active")` in console).
+2. Sign in at `/session/new`; `curl -b cookies.txt localhost:3000/tenant_context` → `{"organization_id":<first membership's org id>}`.
+3. `curl -b cookies.txt -X POST -d "organization_id=<second org id>" localhost:3000/tenant_context` → redirect with notice `Switched to organization "…"`; repeat the GET → second org id.
+4. `curl -b cookies.txt -X POST -d "organization_id=<org you are not a member of>" localhost:3000/tenant_context` → 403 Forbidden; GET still shows the previous org.
+5. In another terminal, request any page with a forged header: `curl -b cookies.txt -H "X-Organization-Id: <foreign org id>" localhost:3000/tenant_context` → unchanged org id (header ignored).
+6. Sign out; sign in again as a different user → the foreign org cookie is ignored (no membership) and the context falls back to that user's own membership.
+
+**Open items / follow-ups:**
+- T-03 must apply `scoped(model)` / `Current.organization` in its member-management surface and extend the role matrix with Pundit.
+- I-02+ jobs must resolve their organization through `TenantContext.resolve_organization!` (criterion 4 pattern); consider a shared job concern when the first real sync job lands.
