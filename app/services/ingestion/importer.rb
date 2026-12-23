@@ -36,6 +36,11 @@ module Ingestion
       last_cursor_value = nil
 
       connector.extract(table: data_table.table_name, batch_size: BATCH_SIZE, **extract_options) do |rows|
+        # I-09 AC 2 — cooperative cancellation check between batches: a
+        # batch or sync cancelled while the load is running stops it here,
+        # before the next batch is written, so published analytics are
+        # never corrupted by a cancelled run.
+        IngestionReliable.assert_not_cancelled!(batch)
         read += rows.size
         last_cursor_value = rows.last[cursor_column] if incremental?
         insert_raw_rows(rows, extracted_at)

@@ -65,16 +65,19 @@ RSpec.describe NormalizeIngestionBatchJob, type: :job do
     expect(source.reload.last_synced_at).to eq(published_at)
   end
 
-  it "marks the batch failed when publication is refused and keeps the previous analytics" do
+  it "dead-letters the batch when publication is refused and keeps the previous analytics (I-09)" do
     stage_the_batch
     batch.update!(records_read: batch.records_read + 1)
 
-    described_class.perform_now(batch.id)
+    # Publication refusal is deterministic, so every retry is refused too;
+    # the batch reaches the terminal failed state after the last attempt.
+    perform_enqueued_jobs { described_class.perform_now(batch.id) }
 
     expect(batch.reload.status).to eq("failed")
     expect(batch.error_details["stage"]).to eq("publish")
     expect(batch.error_details["error"]).to include("do not account for every read row")
     expect(analytics_row_count).to eq(0)
     expect(sync_job.reload.status).to eq("failed")
+    expect(sync_job.error_summary).to include("do not account for every read row")
   end
 end

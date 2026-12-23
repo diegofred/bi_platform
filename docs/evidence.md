@@ -1516,3 +1516,142 @@ JSON textareas still win when filled.
 - Guided form fields are server-rendered; switching the adapter select does not
   re-render them client-side (JSON textareas remain the universal entry).
 - I-09 (retries, dead-letter, cancellation) is next in §7 order.
+
+## I-09 — Reliability: retries, backoff, dead-letter, cancellation (2026-12-23)
+
+**What was implemented:** One cross-cutting reliability policy for the ingestion
+pipeline jobs, declared by the new `IngestionReliable` concern (plan §9.1; not
+per-job code). The two pipeline jobs (`IngestDataTableJob`, `NormalizeIngestionBatchJob`)
+include it and declare their stage. A failing stage is retried with exponential
+backoff (wait = 5s × executions², so ~5s then ~20s; proc-based, therefore
+jitter-free and deterministic) for at most 3 executions including the original
+run; while retries are pending the batch stays `running`, so the I-02 lock keeps
+duplicate syncs of the same table out. After the last attempt the job
+dead-letters the batch into the terminal `failed` state through the existing
+`Orchestrator.fail_batch!` (sanitized error, staging discarded, sync finalized),
+so every terminal failure is visible in the sync history with a safe error
+summary — `finalize_sync!` now also stamps the failed sync's `error_summary`
+from the most recent failed batch's sanitized message (AC 4). Cancellation is
+cooperative: `IngestionReliable.assert_not_cancelled!` re-reads the batch's and
+its sync's status from the database and is called between batches (Importer
+loop) and at both stage boundaries (Orchestrator); a cancelled batch/sync stops
+the load before the next batch, the orchestrator records the batch as
+`cancelled` (never failed) via the new `cancel_batch!`, discards staging and
+finalizes the sync, and the job is discarded without retrying (AC 2). Duplicate
+protection remains the I-02 database lock — it is the idempotency mechanism, so
+no Sidekiq uniqueness plugin was introduced (AC 3). Sidekiq's own retry
+machinery is capped at 3 (`config[:max_retries]`) for failures that bypass
+ActiveJob's handlers. A stale-association bug was found and fixed while
+testing: `finalize_sync!` now re-reads the SyncJob from the database, so a
+cancellation that happened while the load was running can never be overwritten
+by a failed/succeeded transition.
+
+**Changed files and responsibility:**
+- `app/jobs/concerns/ingestion_reliable.rb` (new) — the policy: retry/backoff/
+  attempts/dead-letter declaration (`ingestion_reliable` macro), the
+  cancellation check, the dead-letter hook.
+- `app/jobs/ingest_data_table_job.rb`, `app/jobs/normalize_ingestion_batch_job.rb` —
+  include the concern, declare their stage; the sanitize-and-swallow rescue is
+  now sanitize-log-and-reraise (the policy owns the failure).
+- `app/services/ingestion/orchestrator.rb` — `Ingestion::Cancelled` error class;
+  cancellation checks at stage boundaries; stage errors now propagate to the job
+  (fail-on-first-error removed — that is what retries require); `cancel_batch!`;
+  `finalize_sync!` re-reads the sync and stamps a safe `error_summary` on failure.
+- `app/services/ingestion/importer.rb` — cooperative cancellation check between
+  batches.
+- `config/initializers/sidekiq.rb` — `config[:max_retries] = 3` (Sidekiq-level
+  cap for unhandled failures; ActiveJob owns the pipeline's retry policy).
+- Specs: `spec/jobs/ingestion_reliable_spec.rb` (new, 9 examples); updates to
+  `spec/services/ingestion/orchestrator_spec.rb` (+3: direct `fail_batch!` and
+  `cancel_batch!` coverage), `spec/jobs/ingest_data_table_job_spec.rb`,
+  `spec/jobs/normalize_ingestion_batch_job_spec.rb`,
+  `spec/jobs/csv_upload_ingestion_job_spec.rb` (failure-path examples updated to
+  the new retry-then-dead-letter lifecycle below).
+
+**Deviations from the allowed-files list (with reasons):**
+- The item lists only the concern, Sidekiq config and specs. The pipeline jobs,
+  Orchestrator and Importer had to change because the acceptance criteria change
+  their behavior: AC 1 requires retries before a terminal failure (the jobs
+  previously swallowed errors and the orchestrator failed the batch on the
+  first error — a retried perform would no-op on a terminal batch), and AC 2
+  requires a cancellation check between batches (the Importer owns that loop)
+  plus a cancelled-not-failed terminal path (the Orchestrator owns terminal
+  states). No behavior of previously completed items changed beyond this
+  declared reliability scope: success paths, locking, publication and cleanup
+  contracts are untouched and all pre-existing specs pass (4 failure-path
+  examples updated as described below).
+- Spec file named `spec/jobs/ingestion_reliable_spec.rb` instead of the item's
+  literal `spec/jobs/reliability_spec.rb`: RuboCop's `RSpec/SpecFilePathFormat`
+  requires the path to match the described class, and F-02 prohibits disabling
+  cops to pass. Content and coverage follow the item's contract.
+- Four existing failure-path examples updated to the new lifecycle (intent
+  preserved, none weakened): `ingest_data_table_job_spec` "mid-pipeline failure"
+  split into dead-letter + retry-recovers examples; `normalize_ingestion_batch_job_spec`
+  publication-refusal now drains the retry chain and additionally asserts the
+  sync's safe error summary; `csv_upload_ingestion_job_spec#run_full_pipeline`
+  drains the ingest stage through the retry chain (a failing extraction now
+  dead-letters instead of leaving a running batch that the spec's artificial
+  manual publish could have published partially); `orchestrator_spec`'s two
+  fail-on-error examples now assert error propagation with the batch kept
+  active, with the terminal-failure contract re-pinned by direct `fail_batch!`/
+  `cancel_batch!` examples.
+
+**Validation commands and results:**
+- Local services before editing: `pg_isready` → accepting; `redis-cli ping` →
+  PONG. (D-04 remains first unchecked in §7 but stays blocked on local MySQL
+  admin access — root is auth_socket-only, sudo needs the user's password,
+  unchanged across sessions — so it was skipped with that reason again and I-09
+  was taken; no MySQL-path work was started.)
+- `bundle exec rspec spec/jobs/ingestion_reliable_spec.rb` → exit 0, 9 examples,
+  0 failures.
+- `bundle exec rspec spec/jobs spec/services/ingestion` → exit 0, 108 examples,
+  0 failures.
+- `bundle exec rspec` (full suite) → exit 0, **659 examples, 0 failures**
+  (baseline 646 after I-08; +13 from this item; no spec weakened or deleted).
+- `bundle exec rubocop` → exit 0, 145 files, no offenses.
+- `bundle exec brakeman -q` → exit 3 with exactly **1 pre-existing warning**
+  (`Ingestion::SchemaManager#create_staging_table` line 102, present at baseline
+  23aa9e3 per the I-03..I-05 entries); nothing new from this item.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Interface/permission/dependency changes: no new gems; no permission changes;
+  the only interface-level additions are the `ingestion_reliable` class macro
+  and `Orchestrator.cancel_batch!` (both declared by this item). Behavior note:
+  Sidekiq-level retries for jobs without an ActiveJob retry policy (D-05 jobs)
+  are now capped at 3 instead of Sidekiq's default 25 — deliberate, part of the
+  cross-cutting reliability policy.
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails db:prepare`; a
+   PostgreSQL source with the `connector_items` table selected for ingestion
+   (the connector fixture from any test run).
+2. Trigger a sync with the source database stopped (`sudo systemctl stop
+   postgresql` is too blunt — instead point the source configuration at port
+   59999): the sync job retries 3 times with growing delays (Sidekiq Web or
+   `SyncJob.last` stays `running` between attempts) and then ends `failed` with
+   a safe error summary that never contains credentials.
+3. Restart against a healthy source: a transient failure (e.g. briefly
+   unreachable source) that recovers within the retries ends `succeeded` with
+   full counters — no operator action needed.
+4. While a sync is running, cancel it (`bin/rails console`:
+   `SyncJob.last.transition_to!(:cancelled)`): the running batch stops at the
+   next batch boundary, ends `cancelled` (not failed), the staging table is
+   dropped, and the analytics table keeps exactly its previous content.
+5. Enqueue the same sync twice in quick succession → the second run is a no-op
+   (one SyncJob, no duplicate batches) while the first is active.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access — must
+  complete before any MySQL ingestion path (I-04+ for mysql sources).
+- Pre-existing brakeman medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table` (baseline 23aa9e3) — owner
+  follow-up as recorded since I-03.
+- Cancellation currently has no operator surface: a sync/batch can only be
+  cancelled from the console; I-10 (sync operations UI) is the natural place
+  for a cancel button backed by these cooperative checks.
+- A crash between a successful extraction and the Normalize enqueue leaves a
+  running batch with no scheduled work (pre-existing crash-recovery gap, now
+  more visible because batches stay running across retries); a reaper for
+  stuck-running batches is a candidate for H-02/H-05.
+- I-10 (sync operations UI) is next in §7 order and consumes this lifecycle
+  (status, counters, safe error summaries, cancelled state).

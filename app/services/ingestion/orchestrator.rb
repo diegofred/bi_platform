@@ -1,4 +1,10 @@
 module Ingestion
+  # I-09 — Raised when the batch or its parent sync was cancelled while the
+  # pipeline was running. The orchestrator records the cancelled batch and
+  # re-raises; the job layer (IngestionReliable) discards it without
+  # retrying.
+  class Cancelled < StandardError; end
+
   # I-04 — Coordinates the per-batch pipeline of plan §9.1 on top of the
   # I-03 storage services and the I-02 lifecycle records. The two stages are
   # driven by the two pipeline jobs:
@@ -10,6 +16,13 @@ module Ingestion
   # source/DataTable state and the parent SyncJob (finalize_sync!), so the
   # sync history stays queryable (I-04 AC 4) and a failed batch never
   # replaces valid analytics content (plan §5.2, I-04 AC 3).
+  #
+  # I-09 — a stage error no longer fails the batch on the spot: it
+  # propagates to the job, whose IngestionReliable policy retries it with
+  # backoff and dead-letters the batch into the terminal `failed` state
+  # (through fail_batch!) only after the last attempt. Cancellation is the
+  # one terminal outcome the orchestrator records itself, because it must
+  # not be retried.
   class Orchestrator
     STAGE_EXTRACT = "extract"
     STAGE_PUBLISH = "publish"
@@ -18,27 +31,31 @@ module Ingestion
       # Stage 1: extract the source table into raw + staging and persist the
       # counters. A pending batch is started; a running batch is a retry of
       # an interrupted run (the Importer restarts it from a clean table set);
-      # a terminal batch is a no-op (idempotent on retry).
+      # a terminal batch is a no-op (idempotent on retry). Other errors
+      # propagate to the job for the I-09 retry policy.
       def extract_and_stage!(batch)
+        IngestionReliable.assert_not_cancelled!(batch)
         batch.start! if batch.status == "pending"
         Importer.new(batch).load!
-      rescue StandardError => e
-        fail_batch!(batch, e, stage: STAGE_EXTRACT)
+      rescue Ingestion::Cancelled
+        cancel_batch!(batch, stage: STAGE_EXTRACT)
         raise
       end
 
       # Stage 2: publish the validated staging batch into the analytics layer
       # and record the outcome. BatchPublisher refuses anything but a fully
       # accounted running batch, so a partial batch never reaches analytics.
+      # Other errors propagate to the job for the I-09 retry policy.
       def publish!(batch)
+        IngestionReliable.assert_not_cancelled!(batch)
         BatchPublisher.new(batch).publish!
         batch.transition_to!(:succeeded)
         record_sync_state!(batch)
         invalidate_query_cache!(batch)
         finalize_sync!(batch)
         cleanup_source_file!(batch)
-      rescue StandardError => e
-        fail_batch!(batch, e, stage: STAGE_PUBLISH)
+      rescue Ingestion::Cancelled
+        cancel_batch!(batch, stage: STAGE_PUBLISH)
         raise
       end
 
@@ -59,11 +76,32 @@ module Ingestion
         cleanup_source_file!(batch)
       end
 
+      # I-09 AC 2 — records a cancelled batch: the load stopped between
+      # batches or at a stage boundary, so nothing partial is published. The
+      # staging table is discarded (cleanup contract), the parent sync is
+      # finalized, and a batch the user or sync already cancelled is cleaned
+      # up too. A batch that reached a different terminal state first
+      # (published or failed) keeps that state and is left untouched.
+      def cancel_batch!(batch, stage:)
+        batch.transition_to!(:cancelled) if batch.status.in?(%w[pending running])
+        return unless batch.status == "cancelled"
+
+        batch.update!(error_details: { "stage" => stage, "error" => "ingestion cancelled" })
+        BatchPublisher.new(batch).discard_staging!
+        finalize_sync!(batch)
+        cleanup_source_file!(batch)
+      rescue SyncLifecycle::InvalidTransitionError
+        nil
+      end
+
       # Folds a terminal batch into its parent SyncJob: once no batch of the
       # sync is active, the aggregated counters are persisted and the sync
       # reaches a terminal state (succeeded only when every batch succeeded).
+      # The sync is re-read from the database: its cached association can be
+      # stale (e.g. a cancellation that happened while the load was running
+      # must never be overwritten by a failed/succeeded transition).
       def finalize_sync!(batch)
-        sync_job = batch.sync_job
+        sync_job = batch.sync_job.reload
         batches = IngestionBatch.where(sync_job_id: sync_job.id).to_a
         return if batches.any? { |candidate| candidate.status.in?(%w[pending running]) }
 
@@ -73,7 +111,17 @@ module Ingestion
           records_rejected: batches.sum(&:records_rejected)
         )
         all_succeeded = batches.all? { |candidate| candidate.status == "succeeded" }
-        sync_job.transition_to!(all_succeeded ? :succeeded : :failed)
+        if all_succeeded
+          sync_job.transition_to!(:succeeded)
+        else
+          sync_job.transition_to!(:failed)
+          # I-09 AC 4 — every terminal failure is visible in the sync history
+          # with a safe error summary: the most recent failed batch's
+          # sanitized message (SyncJob sanitizes again before persistence).
+          if sync_job.error_summary.blank?
+            sync_job.update!(error_summary: terminal_error_summary(batches))
+          end
+        end
       rescue SyncLifecycle::InvalidTransitionError
         nil
       end
@@ -102,6 +150,13 @@ module Ingestion
         Connectors::ConnectionGuard
           .sanitize(error.message.to_s, secrets: secrets)
           .first(500)
+      end
+
+      # I-09 AC 4 — the safe summary of a failed sync: the most recent
+      # failed batch's sanitized error message.
+      def terminal_error_summary(batches)
+        batches.reverse.find { |candidate| candidate.status == "failed" }
+               &.error_details&.dig("error") || "one or more batches failed"
       end
 
       # I-06/I-07 — the uploaded file of a csv or xlsx source is temporary:

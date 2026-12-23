@@ -38,9 +38,12 @@ RSpec.describe CsvUploadIngestionJob, type: :job do
   end
 
   def run_full_pipeline
-    perform
+    # I-09 — the pipeline is drained through the retry chain: a failing
+    # extraction dead-letters its batch instead of leaving it running; on
+    # success the normalize stage runs inside the drain and the explicit
+    # call below is a no-op.
+    perform_enqueued_jobs { perform }
     batch = IngestionBatch.order(:id).last
-    IngestDataTableJob.perform_now(batch.id)
     NormalizeIngestionBatchJob.perform_now(batch.id)
     batch.reload
   end

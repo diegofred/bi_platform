@@ -67,7 +67,7 @@ RSpec.describe IngestDataTableJob, type: :job do
     expect(batch.reload.status).to eq("pending")
   end
 
-  describe "mid-pipeline failure and retry (I-04 AC 3)" do
+  describe "mid-pipeline failure and retry (I-04 AC 3, I-09)" do
     let(:failing_connector) do
       Class.new(Connectors::Postgresql) do
         def extract(table:, **)
@@ -82,18 +82,24 @@ RSpec.describe IngestDataTableJob, type: :job do
       end
     end
 
-    it "marks the batch failed, leaves previous analytics intact, and a retry completes" do
+    # I-09 — the retry chain is drained by the test adapter, so the policy's
+    # real chain (backoff, max attempts, dead-letter) runs in-spec.
+    def run_with_retries(batch_id)
+      perform_enqueued_jobs { run_ingest(batch_id) }
+    end
+
+    it "dead-letters the batch after the retries, keeps previous analytics intact" do
       run_ingest
       NormalizeIngestionBatchJob.perform_now(batch.id)
       expect(analytics_row_count).to eq(ConnectorTestDatabase::ITEM_COUNT)
 
       allow(Connectors::Registry).to receive(:resolve)
-        .with("postgresql").and_return(failing_connector, Connectors::Postgresql)
+        .with("postgresql").and_return(failing_connector)
 
       failed_sync = create(:sync_job, data_source: source).start!
       failed_batch = create(:ingestion_batch, data_source: source, data_table: data_table,
                                               sync_job: failed_sync)
-      run_ingest(failed_batch.id)
+      run_with_retries(failed_batch.id)
 
       expect(failed_batch.reload.status).to eq("failed")
       expect(failed_batch.error_details["error"]).to include("injected mid-pipeline failure")
@@ -101,12 +107,20 @@ RSpec.describe IngestDataTableJob, type: :job do
       expect(analytics_row_count).to eq(ConnectorTestDatabase::ITEM_COUNT)
       expect(Ingestion::SchemaManager.table_exists?(Ingestion::SchemaManager.staging_table_name(failed_batch)))
         .to be(false)
+    end
+
+    it "completes the load when the retry recovers (I-09)" do
+      run_ingest
+      NormalizeIngestionBatchJob.perform_now(batch.id)
+      expect(analytics_row_count).to eq(ConnectorTestDatabase::ITEM_COUNT)
+
+      allow(Connectors::Registry).to receive(:resolve)
+        .with("postgresql").and_return(failing_connector, Connectors::Postgresql)
 
       retry_sync = create(:sync_job, data_source: source).start!
       retry_batch = create(:ingestion_batch, data_source: source, data_table: data_table,
                                              sync_job: retry_sync)
-      run_ingest(retry_batch.id)
-      NormalizeIngestionBatchJob.perform_now(retry_batch.id)
+      run_with_retries(retry_batch.id)
 
       expect(retry_batch.reload.status).to eq("succeeded")
       expect(analytics_row_count).to eq(ConnectorTestDatabase::ITEM_COUNT)

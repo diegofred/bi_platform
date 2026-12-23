@@ -56,7 +56,7 @@ RSpec.describe Ingestion::Orchestrator do
       expect(batch.started_at).to be_present
     end
 
-    it "marks the batch failed, discards staging and folds the failure into the sync on error" do
+    it "propagates a stage error and keeps the batch active for the retry policy (I-09)" do
       failing = Class.new(Connectors::Postgresql) do
         def extract(table:, **)
           yielded = false
@@ -72,12 +72,52 @@ RSpec.describe Ingestion::Orchestrator do
 
       expect { described_class.extract_and_stage!(batch) }.to raise_error(/injected/)
 
+      # I-09 — the batch stays running across attempts (the I-02 lock stays
+      # held); the job's IngestionReliable policy owns the terminal failure.
+      expect(batch.reload.status).to eq("running")
+      expect(sync_job.reload.status).to eq("running")
+    end
+  end
+
+  describe "#fail_batch!" do
+    it "marks the batch failed, discards staging and folds the failure into the sync" do
+      described_class.extract_and_stage!(batch)
+
+      described_class.fail_batch!(batch, StandardError.new("injected mid-extraction failure"),
+                                  stage: "extract")
+
       expect(batch.reload.status).to eq("failed")
       expect(batch.error_details["stage"]).to eq("extract")
       expect(batch.error_details["error"]).to include("injected")
       expect(Ingestion::SchemaManager.table_exists?(Ingestion::SchemaManager.staging_table_name(batch)))
         .to be(false)
       expect(sync_job.reload.status).to eq("failed")
+      expect(sync_job.error_summary).to include("injected")
+    end
+  end
+
+  describe "#cancel_batch!" do
+    it "cancels an active batch, discards staging and folds the outcome into the sync (I-09 AC 2)" do
+      described_class.extract_and_stage!(batch)
+
+      described_class.cancel_batch!(batch, stage: "extract")
+
+      expect(batch.reload.status).to eq("cancelled")
+      expect(batch.error_details["stage"]).to eq("extract")
+      expect(batch.error_details["error"]).to eq("ingestion cancelled")
+      expect(Ingestion::SchemaManager.table_exists?(Ingestion::SchemaManager.staging_table_name(batch)))
+        .to be(false)
+      expect(sync_job.reload.status).to eq("failed")
+    end
+
+    it "keeps a batch that already reached another terminal state" do
+      described_class.extract_and_stage!(batch)
+      described_class.publish!(batch)
+
+      described_class.cancel_batch!(batch, stage: "extract")
+
+      expect(batch.reload.status).to eq("succeeded")
+      expect(batch.error_details).to eq({})
     end
   end
 
@@ -98,7 +138,7 @@ RSpec.describe Ingestion::Orchestrator do
         .to be(false)
     end
 
-    it "refuses an unaccounted batch, keeps the previous analytics and finalizes as failed" do
+    it "refuses an unaccounted batch and keeps the previous analytics (I-09: the retry policy owns the failure)" do
       # The second batch must exist (pending) before the first publishes, so
       # the sync cannot finalize early; it belongs to the other table because
       # only one active batch per table is allowed (I-02 DB lock).
@@ -112,10 +152,11 @@ RSpec.describe Ingestion::Orchestrator do
 
       expect { described_class.publish!(second) }.to raise_error(Ingestion::BatchPublisher::PublicationError)
 
-      expect(second.reload.status).to eq("failed")
-      expect(second.error_details["stage"]).to eq("publish")
+      # The refusal propagates; the batch stays running for the retry policy
+      # and the sync is only finalized when the batch dead-letters.
+      expect(second.reload.status).to eq("running")
       expect(analytics_row_count).to eq(first_content)
-      expect(sync_job.reload.status).to eq("failed")
+      expect(sync_job.reload.status).to eq("running")
     end
   end
 
