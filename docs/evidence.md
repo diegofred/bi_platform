@@ -321,3 +321,50 @@ lookups, and the T-04 isolation harness applied to DataSource.
 - D-02 must add `Connectors::Base`/registry; D-05 adds the `test_connection`/`discover_schema`/`sync` member routes and `last_tested_at`/`last_synced_at` updates.
 - `status` currently only active/disabled with no UI toggle; revisit if a "revoke" flow is needed before D-05.
 - CI workflow (F-02) will pick up the new specs on the next push; no CI run was triggered in this local session.
+
+## D-02 — Connector contract and registry (2026-12-23)
+
+**What was implemented:** The connector seam all MVP connectors implement
+(plan §8.1/§8.2). `Connectors::Base` declares the six contract operations
+(`test_connection`, `discover_schema`, `list_tables`, `describe_table`,
+`extract(table:, cursor:, limit:)`, `capabilities`), raising
+`NotImplementedError` for unimplemented operations and returning the
+documented default capabilities hash shape
+(`incremental_sync/schema_discovery/pagination/read_only`). `Connectors::Registry`
+maps the five MVP `adapter_type` values (plan §8.3) to their connector class
+names and resolves them lazily: unknown adapter types raise
+`Registry::UnknownAdapterError`, and a known adapter whose connector class
+does not exist yet raises `Registry::ConnectorNotImplementedError` (loud
+failure instead of nil — D-03/D-04/I-06..I-08 land their classes into this
+map). `spec/support/connector_contract.rb` adds the reusable shared example
+`"a connector implementing the contract"` (inheritance, all six operations,
+capabilities shape, read-only per plan §8.4) that every connector spec from
+D-03 on includes; it is already applied to `Connectors::Base` itself.
+
+**Changed files and responsibility:**
+- `app/services/connectors/base.rb` — the contract (allowed file).
+- `app/services/connectors/registry.rb` — adapter_type → connector class resolution + errors (allowed file).
+- `spec/services/connectors/base_spec.rb` — NotImplementedError per operation, default capabilities, shared-example application (allowed file).
+- `spec/services/connectors/registry_spec.rb` — resolution, unknown-adapter and not-yet-implemented errors, allowlist sync with `DataSource::ADAPTER_TYPES` (allowed list names only `base_spec.rb`; added to validate AC 2 — see deviations).
+- `spec/support/connector_contract.rb` — the reusable contract shared example (allowed file).
+
+**Acceptance criteria status:**
+1. `Connectors::Base` raises `NotImplementedError` for each unimplemented operation (spec per operation); `capabilities` returns exactly the documented four-key boolean hash. ✅
+2. Registry resolves an `adapter_type` to its connector class (proven via `stub_const` for the D-03 class name so the mechanism is tested before real connectors exist), raises `UnknownAdapterError` for unknown/nil types, `ConnectorNotImplementedError` for known-but-unimplemented adapters, and its adapter list equals `DataSource::ADAPTER_TYPES` (D-01 AC 3 allowlist). ✅
+3. The shared example verifies inheritance, all six operations, capabilities shape and read-only; callable by D-03+ connector specs and demonstrated in `base_spec.rb`. ✅
+
+**Deviations from the contract and reasons:**
+- `spec/services/connectors/registry_spec.rb` is outside the literal allowed-files list (which names only `base_spec.rb`); AC 2 (registry behavior) cannot be validated without its own spec. No other files touched.
+- No new gems. Interface changes: only the ones this item declares (`Connectors::Base`, `Connectors::Registry` + its two errors). Permission/security changes: none. Behavior of F-01..D-01: unchanged (all pre-existing specs green).
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services` → exit 0, 16 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 270 examples, 0 failures (baseline 253 before this item).
+- `bundle exec rubocop` → exit 0, 83 files, no offenses (two RSpec-cop offenses found on first run were fixed by restructuring the examples, not by disabling cops).
+- `bundle exec brakeman` → exit 0, no warnings.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → not applicable (no migrations in this item); local services verified before editing: `pg_isready` accepting, `redis-cli ping` → PONG.
+
+**Open items / follow-ups:**
+- D-03 (`Connectors::Postgresql`) must implement the full contract and include `"a connector implementing the contract"` in its spec; the registry's `ConnectorNotImplementedError` example for `mysql` keeps guarding until D-04 lands.
+- D-05 can use `Connectors::Registry.resolve(data_source.adapter_type)` to dispatch test_connection/discover_schema jobs; consider surfacing `Registry::ConnectorNotImplementedError` as a safe user-facing error there.
