@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_230001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -83,6 +83,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_230001) do
     t.index ["organization_id"], name: "index_datasets_on_organization_id"
   end
 
+  create_table "dimensions", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "dataset_id", null: false
+    t.string "name", null: false
+    t.string "field_name", null: false
+    t.string "data_type", null: false
+    t.boolean "filterable", default: true, null: false
+    t.boolean "groupable", default: true, null: false
+    t.string "display_format"
+    t.integer "position", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["dataset_id", "name"], name: "index_dimensions_on_dataset_id_and_name", unique: true
+    t.index ["dataset_id"], name: "index_dimensions_on_dataset_id"
+    t.index ["organization_id"], name: "index_dimensions_on_organization_id"
+  end
+
   create_table "ingestion_batches", force: :cascade do |t|
     t.bigint "organization_id", null: false
     t.bigint "data_source_id", null: false
@@ -117,6 +134,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_230001) do
     t.index ["organization_id"], name: "index_memberships_on_organization_id"
     t.index ["user_id"], name: "index_memberships_on_user_id"
     t.check_constraint "role::text = ANY (ARRAY['owner'::character varying, 'admin'::character varying, 'analyst'::character varying, 'viewer'::character varying]::text[])", name: "memberships_role_check"
+  end
+
+  create_table "metrics", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "dataset_id", null: false
+    t.string "name", null: false
+    t.string "field_name"
+    t.string "aggregation"
+    t.text "expression"
+    t.string "format"
+    t.boolean "is_active", default: true, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["dataset_id", "name"], name: "index_metrics_on_dataset_id_and_name", unique: true
+    t.index ["dataset_id"], name: "index_metrics_on_dataset_id"
+    t.index ["organization_id"], name: "index_metrics_on_organization_id"
   end
 
   create_table "organizations", force: :cascade do |t|
@@ -170,12 +203,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_230001) do
   add_foreign_key "dataset_versions", "organizations"
   add_foreign_key "dataset_versions", "users", column: "created_by_id"
   add_foreign_key "datasets", "organizations"
+  add_foreign_key "dimensions", "datasets"
+  add_foreign_key "dimensions", "organizations"
   add_foreign_key "ingestion_batches", "data_sources"
   add_foreign_key "ingestion_batches", "data_tables"
   add_foreign_key "ingestion_batches", "organizations"
   add_foreign_key "ingestion_batches", "sync_jobs"
   add_foreign_key "memberships", "organizations"
   add_foreign_key "memberships", "users"
+  add_foreign_key "metrics", "datasets"
+  add_foreign_key "metrics", "organizations"
   add_foreign_key "sessions", "users"
   add_foreign_key "sync_jobs", "data_sources"
   add_foreign_key "sync_jobs", "organizations"

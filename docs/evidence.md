@@ -1841,3 +1841,138 @@ Viewer is denied on every dataset action (sharing arrives with dashboards).
   builder consumes it — schema_snapshot currently mirrors the referenced
   DataTables' columns_metadata.
 - S-02 (Dimensions + metrics) is next in §7 order.
+
+---
+
+## S-02 — Dimensions and metrics with controlled aggregations (2026-12-23)
+
+**Implemented:** the semantic vocabulary of Epic 5 — `Dimension` and `Metric`
+models validated against the dataset's current schema snapshot by a single
+rule set (`DataModeling::SchemaValidator`), the §10.3 aggregation allowlist
+with a stable `:unsupported_aggregation` error code, a controlled expression
+DSL for calculated metrics (`DataModeling::ExpressionValidator`: arithmetic
+over sibling-metric references and numeric literals only — arbitrary SQL is
+rejected), metric deactivation (`is_active` + `active` scope), and nested
+JSON/HTML management endpoints under `/datasets/:dataset_id/{dimensions,metrics}`
+role-gated to Analyst+ via new Pundit policies.
+
+**Changed files and responsibility:**
+- `db/migrate/20261224000000_create_dimensions_and_metrics.rb` — dimensions
+  and metrics tables (FKs to organizations/datasets, unique `(dataset_id, name)`).
+- `app/models/dimension.rb`, `app/models/metric.rb` — semantic fields; the
+  organization is always derived server-side from the dataset (plan §6.3);
+  schema/type/aggregation/expression validation.
+- `app/services/data_modeling/schema_validator.rb` — `SchemaValidator`
+  (field existence + type compatibility for both kinds, §10.3 allowlist) and
+  `ExpressionValidator` (tokenizer + recursive-descent grammar check +
+  reference/cycle resolution for the controlled DSL).
+- `app/policies/dimension_policy.rb`, `app/policies/metric_policy.rb` —
+  role gating (model_data?), fail-closed scope.
+- `app/controllers/dimensions_controller.rb`, `app/controllers/metrics_controller.rb` —
+  nested index/create/update/destroy; dataset resolved through
+  `Current.organization` so foreign datasets are 404; strong params never
+  permit `organization_id`/`dataset_id`.
+- `config/routes.rb` — nested resources under `datasets`.
+- `app/models/dataset.rb` — additive `has_many :dimensions/:metrics`.
+- Specs: `spec/models/{dimension,metric}_spec.rb`,
+  `spec/services/data_modeling/{schema_validator,expression_validator}_spec.rb`,
+  `spec/requests/{dimensions,metrics}_spec.rb`, tenant-isolation additions in
+  `spec/requests/tenant_isolation_spec.rb`, factories
+  (`spec/factories/semantic_fields.rb`, `:with_items_schema` dataset trait).
+- `.rubocop.yml` — extended the existing multi-expectation exclude to
+  `spec/services/data_modeling/**` (compatibility-matrix specs, same
+  rationale as the connectors/ingestion service specs).
+
+**Deviations from the contract and reasons:**
+1. **Files beyond the listed set:** `app/policies/{dimension,metric}_policy.rb`
+   (guardrail §3.3: every endpoint authorizes via Pundit), `config/routes.rb`
+   (wiring of the item's "controller members", §15), `app/models/dataset.rb`
+   (two additive `has_many` lines the nested controllers and
+   `Metric#sibling_metrics` require — no S-01 behavior altered),
+   `.rubocop.yml` (cop exclude with justification), `spec/factories/datasets.rb`
+   (factory trait), `db/schema.rb` (migration output). No interface,
+   permission or behavior of previously completed items was altered.
+2. **Calculated-metric expression semantics (plan §10.3 leaves the DSL
+   open):** expressions reference *sibling metrics of the same dataset*
+   (`Revenue * 0.2`), not raw fields — this keeps the DSL closed (no function
+   calls, no SQL) and makes cycles detectable. Recorded here as the S-02
+   decision Q-02/Q-03 will consume.
+3. **T-04 harness not applied verbatim to the nested resources:** the shared
+   example targets flat organization-owned resources; per the recorded
+   convention in `spec/requests/tenant_isolation_spec.rb` ("later resources
+   with a tenant-owned parent record must add their own model-level
+   cross-parent check here"), the cross-tenant negatives (404 on
+   update/delete, forged-parent create rejected, organization derived from
+   the dataset) live in the resource request specs and the model-level checks
+   were added to `tenant_isolation_spec.rb`.
+4. **`db:rollback` + re-migrate check not run:** the command was declined in
+   this session; the migration applied cleanly via `bin/rails db:migrate`
+   (exit 0) and the full suite runs against the resulting schema.
+5. **D-04 (MySQL) skipped again this session** (first unchecked §7 item):
+   still blocked on local MySQL admin access (root is auth_socket-only; sudo
+   needs the user's password; the local MySQL server is up but no
+   administrative credentials are available to the session) — the same
+   blocker recorded since the D-05 session. S-02 was taken as the next
+   eligible item per the skill's skip rule.
+
+**Validation commands and results:**
+- `bin/rails db:migrate` → exit 0 (migration applied; `db/schema.rb` updated).
+- Focused: `bundle exec rspec spec/models/dimension_spec.rb
+  spec/models/metric_spec.rb spec/services/data_modeling/
+  spec/requests/dimensions_spec.rb spec/requests/metrics_spec.rb
+  spec/requests/tenant_isolation_spec.rb spec/models/dataset_spec.rb` →
+  exit 0, 115 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, **787 examples, 0 failures**
+  (baseline before this item: 720 examples, 0 failures).
+- `bundle exec rubocop` → exit 0, 173 files, no offenses.
+- `bundle exec brakeman` → exit 3 with exactly **1 pre-existing warning**
+  (the I-03 `Ingestion::SchemaManager` medium-confidence SQL warning at
+  `app/services/ingestion/schema_manager.rb:102`, unchanged from the
+  recorded baseline; no new warnings introduced).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- Dependency changes: none (no new gems). Interface changes: the new nested
+  dimension/metric endpoints and the `Metric.active` scope only (this item's
+  declared surface). Permission changes: the new endpoints are Analyst+
+  (model_data?), Viewer denied — this item's scope.
+
+**Manual-check steps (nested management endpoints; no dedicated views —
+S-05 builds the modeling UI):**
+1. Sign in as an Analyst of an organization with a dataset whose definition
+   references a discovered table (so its version 1 schema snapshot has
+   columns); `GET /datasets/<id>/dimensions` as JSON → `[]` (empty state).
+2. `POST /datasets/<id>/dimensions` with JSON
+   `{"dimension": {"name": "Product", "field_name": "<an existing text column>", "data_type": "string"}}`
+   → 201 (JSON) or redirect to the dataset page with "Dimension added.";
+   repeat the GET → the dimension appears with its field and type.
+3. `POST` again with `field_name: "no_such_field"` → 422 JSON with
+   `references the field "no_such_field", which does not exist in the dataset
+   schema` — no SQL, stack or internals in the body.
+4. `POST /datasets/<id>/metrics` with
+   `{"metric": {"name": "Total", "field_name": "<numeric column>", "aggregation": "SUM"}}`
+   → created; with `aggregation: "MEDIAN"` → 422 with
+   `is not a supported aggregation (supported: SUM, COUNT, COUNT_DISTINCT, AVG, MIN, MAX)`.
+5. Create a second metric `Revenue` (SUM over a numeric column), then
+   `POST` a calculated metric `{"name": "Margin", "expression": "Revenue * 0.2"}`
+   → created; `{"expression": "Revenue); DROP TABLE metrics; --"}` → 422 and
+   the metrics table still exists.
+6. `PATCH /datasets/<id>/metrics/<id>` with `{"metric": {"is_active": false}}`
+   → the metric remains listed by `GET` but disappears from any
+   `?active`-scoped consumer (AC 4); the row is not deleted.
+7. Sign in as a Viewer: any POST/PATCH/DELETE on the nested endpoints
+   redirects to root with "You are not allowed to perform this action."
+   (enforced server-side, not just hidden UI).
+8. As org A's analyst, request `/datasets/<org B's dataset id>/dimensions`
+   → 404; PATCH/DELETE of org B's dimension or metric id → 404 and the
+   foreign record is unchanged.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access — must
+  complete before any MySQL ingestion path (I-04+ for mysql sources).
+- Pre-existing brakeman medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table` (baseline 23aa9e3) — owner
+  follow-up as recorded since I-03.
+- `DataModeling::ExpressionValidator` lives in
+  `schema_validator.rb` (the item's listed file); if a later item needs to
+  load it standalone, splitting it into its own file under
+  `app/services/data_modeling/` is a mechanical follow-up.
+- S-03 (Dataset relationships + validation) is next in §7 order.

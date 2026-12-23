@@ -15,12 +15,15 @@ AllCops:
 # (I-02+) assert multi-part records (defaults, counters, transition
 # matrices) in one example for the same reason. The ingestion storage
 # services (I-03+) run integration specs against the local database the
-# same way. The cops stay enabled elsewhere.
+# same way, and the semantic-layer validators (S-02+) assert
+# multi-part compatibility matrices (field/type/aggregation combinations).
+# The cops stay enabled elsewhere.
 RSpec/MultipleExpectations:
   Exclude:
     - 'spec/requests/**/*'
     - 'spec/services/connectors/**/*'
     - 'spec/services/ingestion/**/*'
+    - 'spec/services/data_modeling/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
     - 'spec/models/**/*'
@@ -30,6 +33,7 @@ RSpec/ExampleLength:
     - 'spec/requests/**/*'
     - 'spec/services/connectors/**/*'
     - 'spec/services/ingestion/**/*'
+    - 'spec/services/data_modeling/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
     - 'spec/models/**/*'

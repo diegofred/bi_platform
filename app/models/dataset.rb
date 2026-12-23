@@ -20,6 +20,10 @@ class Dataset < ApplicationRecord
   # cascade would raise; deleting them outright is the documented behavior —
   # deleting a dataset removes its history with it.
   has_many :dataset_versions, dependent: :delete_all
+  # S-02 — the semantic vocabulary built on the dataset; both derive their
+  # organization from the dataset, so the cascade is a plain destroy.
+  has_many :dimensions, dependent: :destroy
+  has_many :metrics, dependent: :destroy
 
   enum :materialization_strategy, MATERIALIZATION_STRATEGIES.index_by(&:itself),
        validate: true, default: "materialized_table"

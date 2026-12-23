@@ -164,4 +164,28 @@ RSpec.describe "Cross-tenant isolation", type: :request do
     # harness's forged-parent example). Later resources with a tenant-owned
     # parent record must add their own model-level cross-parent check here.
   end
+
+  describe "model-level cross-parent checks for nested resources" do
+    # S-02 — dimensions and metrics are owned through their dataset; the
+    # organization is always derived server-side from the dataset (plan
+    # §6.3), so a record can never end up attached to another organization's
+    # dataset, whatever the caller passes.
+    it "derives a dimension's organization from its dataset" do
+      dataset = create(:dataset, :with_items_schema)
+      dimension = Dimension.new(dataset: dataset, organization: create(:organization))
+
+      dimension.valid?
+
+      expect(dimension.organization_id).to eq(dataset.organization_id)
+    end
+
+    it "derives a metric's organization from its dataset" do
+      dataset = create(:dataset, :with_items_schema)
+      metric = Metric.new(dataset: dataset, organization: create(:organization))
+
+      metric.valid?
+
+      expect(metric.organization_id).to eq(dataset.organization_id)
+    end
+  end
 end
