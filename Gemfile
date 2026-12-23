@@ -52,3 +52,11 @@ group :development do
 end
 
 gem "sidekiq", ">= 8.1"
+
+gem "rspec-rails", ">= 8.1", groups: [ :development, :test ]
+
+gem "factory_bot_rails", ">= 6.5", groups: [ :development, :test ]
+
+gem "strong_migrations", ">= 3.0"
+
+gem "rubocop-rspec", ">= 3.11", groups: [ :development, :test ], require: false

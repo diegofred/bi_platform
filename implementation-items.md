@@ -1212,7 +1212,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 
 ```markdown
 - [x] F-01 — Rails skeleton, local PostgreSQL/Redis, Sidekiq, health check, README.
-- [ ] F-02 — RSpec/RuboCop/brakeman/bundler-audit + CI baseline.
+- [x] F-02 — RSpec/RuboCop/brakeman/bundler-audit + CI baseline.
 - [ ] F-03 — Authentication.
 - [ ] T-01 — Organization, Membership, roles.
 - [ ] T-02 — Tenant context (server-side resolution + scoping).
