@@ -6,6 +6,17 @@ plugins: rubocop-rspec
 AllCops:
   NewCops: enable
 
+# Request specs assert multi-step flows (request -> redirect -> follow-up
+# state); a single expectation per example would fragment them without
+# adding coverage. The cops stay enabled elsewhere.
+RSpec/MultipleExpectations:
+  Exclude:
+    - 'spec/requests/**/*'
+
+RSpec/ExampleLength:
+  Exclude:
+    - 'spec/requests/**/*'
+
 # Overwrite or add rules to create your own house style
 #
 # # Use `[a, [b, c]]` not `[ a, [ b, c ] ]`

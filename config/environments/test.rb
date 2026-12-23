@@ -33,6 +33,10 @@ Rails.application.configure do
   # ActionMailer::Base.deliveries array.
   config.action_mailer.delivery_method = :test
 
+  # Use the :test Active Job adapter so enqueued jobs (mailers, later sync jobs)
+  # are asserted in specs instead of pushed to Sidekiq/Redis.
+  config.active_job.queue_adapter = :test
+
   # Set host to be used by links generated in mailer templates.
   config.action_mailer.default_url_options = { host: "example.com" }
 

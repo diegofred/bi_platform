@@ -1,4 +1,7 @@
 Rails.application.routes.draw do
+  resource :session
+  resource :registration, only: %i[ new create ]
+  resources :passwords, param: :token
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # Health status on /up: 200 only when PostgreSQL and Redis both respond.
@@ -8,6 +11,7 @@ Rails.application.routes.draw do
   # get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
   # get "service-worker" => "rails/pwa#service_worker", as: :pwa_service_worker
 
-  # Defines the root path route ("/")
-  # root "posts#index"
+  # Placeholder landing page; protected until T-* epics replace it with real
+  # surfaces (F-03 acceptance criterion 4).
+  root "home#show"
 end
