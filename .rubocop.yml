@@ -11,7 +11,9 @@ AllCops:
 # a real local database (D-03+); a single expectation per example would
 # fragment them without adding coverage. The ingestion/data-source job specs
 # (D-05+) run the same kind of integration against the local database, and
-# system specs (D-06+) assert multi-step UI flows. The cops stay enabled
+# system specs (D-06+) assert multi-step UI flows. Model lifecycle specs
+# (I-02+) assert multi-part records (defaults, counters, transition
+# matrices) in one example for the same reason. The cops stay enabled
 # elsewhere.
 RSpec/MultipleExpectations:
   Exclude:
@@ -19,6 +21,7 @@ RSpec/MultipleExpectations:
     - 'spec/services/connectors/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
+    - 'spec/models/**/*'
 
 RSpec/ExampleLength:
   Exclude:
@@ -26,6 +29,7 @@ RSpec/ExampleLength:
     - 'spec/services/connectors/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
+    - 'spec/models/**/*'
 
 # Connector SSRF specs (D-07) stub the guard's private DNS resolver to prove
 # hostname-based SSRF/rebinding behavior without live DNS lookups; the

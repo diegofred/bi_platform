@@ -1226,7 +1226,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] D-06 — Schema browsing + table selection UI.
 - [x] D-07 — Connection guards (SSRF, TLS, timeouts, limits).
 - [x] I-01 — Per-table sync strategy configuration.
-- [ ] I-02 — SyncJob / IngestionBatch + locking.
+- [x] I-02 — SyncJob / IngestionBatch + locking.
 - [ ] I-03 — Storage layers + atomic batch publisher.
 - [ ] I-04 — Full-refresh ingestion pipeline (PostgreSQL source).
 - [ ] I-05 — Incremental sync with cursor.

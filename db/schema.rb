@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_210000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_220001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -52,6 +52,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_210000) do
     t.index ["organization_id"], name: "index_data_tables_on_organization_id"
   end
 
+  create_table "ingestion_batches", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "data_source_id", null: false
+    t.bigint "data_table_id", null: false
+    t.bigint "sync_job_id", null: false
+    t.string "status", default: "pending", null: false
+    t.datetime "started_at"
+    t.datetime "completed_at"
+    t.jsonb "source_cursor", default: {}, null: false
+    t.integer "records_read", default: 0, null: false
+    t.integer "records_written", default: 0, null: false
+    t.integer "records_rejected", default: 0, null: false
+    t.string "checksum"
+    t.jsonb "error_details", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["data_source_id"], name: "index_ingestion_batches_on_data_source_id"
+    t.index ["data_table_id"], name: "index_ingestion_batches_on_active_data_table", unique: true, where: "((status)::text = ANY ((ARRAY['pending'::character varying, 'running'::character varying])::text[]))"
+    t.index ["data_table_id"], name: "index_ingestion_batches_on_data_table_id"
+    t.index ["organization_id"], name: "index_ingestion_batches_on_organization_id"
+    t.index ["sync_job_id"], name: "index_ingestion_batches_on_sync_job_id"
+  end
+
   create_table "memberships", force: :cascade do |t|
     t.bigint "organization_id", null: false
     t.bigint "user_id", null: false
@@ -83,6 +106,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_210000) do
     t.index ["user_id"], name: "index_sessions_on_user_id"
   end
 
+  create_table "sync_jobs", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "data_source_id", null: false
+    t.string "status", default: "pending", null: false
+    t.datetime "started_at"
+    t.datetime "completed_at"
+    t.integer "records_read", default: 0, null: false
+    t.integer "records_written", default: 0, null: false
+    t.integer "records_rejected", default: 0, null: false
+    t.text "error_summary"
+    t.jsonb "metadata", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["data_source_id"], name: "index_sync_jobs_on_active_data_source", unique: true, where: "((status)::text = ANY ((ARRAY['pending'::character varying, 'running'::character varying])::text[]))"
+    t.index ["data_source_id"], name: "index_sync_jobs_on_data_source_id"
+    t.index ["organization_id"], name: "index_sync_jobs_on_organization_id"
+  end
+
   create_table "users", force: :cascade do |t|
     t.string "email_address", null: false
     t.string "password_digest", null: false
@@ -94,7 +135,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_210000) do
   add_foreign_key "data_sources", "organizations"
   add_foreign_key "data_tables", "data_sources"
   add_foreign_key "data_tables", "organizations"
+  add_foreign_key "ingestion_batches", "data_sources"
+  add_foreign_key "ingestion_batches", "data_tables"
+  add_foreign_key "ingestion_batches", "organizations"
+  add_foreign_key "ingestion_batches", "sync_jobs"
   add_foreign_key "memberships", "organizations"
   add_foreign_key "memberships", "users"
   add_foreign_key "sessions", "users"
+  add_foreign_key "sync_jobs", "data_sources"
+  add_foreign_key "sync_jobs", "organizations"
 end
