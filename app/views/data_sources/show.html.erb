@@ -1,0 +1,18 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1><%= @data_source.name %></h1>
+
+<p>Adapter: <%= @data_source.adapter_type %></p>
+<p>Status: <%= @data_source.status %></p>
+<p>Last tested: <%= @data_source.last_tested_at %></p>
+<p>Last synced: <%= @data_source.last_synced_at %></p>
+<pre><%= JSON.pretty_generate(@data_source.configuration) %></pre>
+
+<% if policy(@data_source).update? %>
+  <p><%= link_to "Edit", edit_data_source_path(@data_source) %></p>
+<% end %>
+<% if policy(@data_source).destroy? %>
+  <%= button_to "Delete", data_source_path(@data_source), method: :delete %>
+<% end %>
+<p><%= link_to "Back to data sources", data_sources_path %></p>

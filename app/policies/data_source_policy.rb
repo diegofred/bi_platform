@@ -1,0 +1,23 @@
+# Plan §6.2: Admin manages sources (Owner inherits); Analyst models data but
+# does not manage sources; Viewer only reads shared dashboards/reports. The
+# role is resolved server-side by ApplicationPolicy from the user's active
+# membership in Current.organization.
+class DataSourcePolicy < ApplicationPolicy
+  def index? = manage_resources?
+
+  def show? = manage_resources?
+
+  def create? = manage_resources?
+
+  def update? = manage_resources?
+
+  def destroy? = manage_resources?
+
+  class Scope < ApplicationPolicy::Scope
+    def resolve
+      return scope.none if user.nil? || Current.organization.nil?
+
+      scope.where(organization_id: Current.organization.id)
+    end
+  end
+end

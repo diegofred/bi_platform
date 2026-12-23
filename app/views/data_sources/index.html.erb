@@ -1,0 +1,40 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Data sources</h1>
+
+<table>
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Adapter</th>
+      <th>Status</th>
+      <th>Last tested</th>
+      <th>Last synced</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    <% @data_sources.each do |data_source| %>
+      <tr>
+        <td><%= link_to data_source.name, data_source_path(data_source) %></td>
+        <td><%= data_source.adapter_type %></td>
+        <td><%= data_source.status %></td>
+        <td><%= data_source.last_tested_at %></td>
+        <td><%= data_source.last_synced_at %></td>
+        <td>
+          <% if policy(data_source).update? %>
+            <%= link_to "Edit", edit_data_source_path(data_source) %>
+          <% end %>
+          <% if policy(data_source).destroy? %>
+            <%= button_to "Delete", data_source_path(data_source), method: :delete, form_class: "inline" %>
+          <% end %>
+        </td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<% if policy(DataSource).create? %>
+  <p><%= link_to "New data source", new_data_source_path %></p>
+<% end %>

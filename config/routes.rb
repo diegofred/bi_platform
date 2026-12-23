@@ -5,6 +5,7 @@ Rails.application.routes.draw do
   resources :organizations, only: %i[ new create ]
   resource :tenant_context, only: %i[ show create ]
   resources :memberships, only: %i[ index create update destroy ]
+  resources :data_sources
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # Health status on /up: 200 only when PostgreSQL and Redis both respond.

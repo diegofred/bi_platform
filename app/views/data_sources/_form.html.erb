@@ -1,0 +1,29 @@
+<%= form_with model: data_source do |form| %>
+  <% if data_source.errors.any? %>
+    <ul>
+      <% data_source.errors.full_messages.each do |message| %>
+        <li><%= message %></li>
+      <% end %>
+    </ul>
+  <% end %>
+
+  <div>
+    <%= form.label :name %>
+    <%= form.text_field :name, required: true, autofocus: true %>
+  </div>
+  <div>
+    <%= form.label :adapter_type, "Adapter" %>
+    <%= form.select :adapter_type, DataSource::ADAPTER_TYPES, selected: data_source.adapter_type %>
+  </div>
+  <div>
+    <%= form.label :configuration_json, "Configuration (JSON)" %>
+    <%= form.text_area :configuration_json, rows: 5 %>
+  </div>
+  <div>
+    <%= form.label :credentials_json, "Credentials (JSON)" %>
+    <%# Write-only: the stored secret is never rendered back (D-01 AC 2). %>
+    <%= form.text_area :credentials_json, rows: 3, autocomplete: "off",
+                       placeholder: data_source.persisted? ? "Leave blank to keep the stored credentials" : nil %>
+  </div>
+  <%= form.submit %>
+<% end %>

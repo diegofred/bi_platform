@@ -36,6 +36,30 @@ RSpec.describe "Cross-tenant isolation", type: :request do
     end
   end
 
+  describe "DataSource (D-01)" do
+    it_behaves_like "a tenant-isolated resource" do
+      let(:resource_sym) { :data_source }
+      # Two organizations each own a source with the same name — the
+      # identically named resources of plan §19.2 case 1.
+      let(:resource_attrs) { { name: "Sales DB" } }
+      let(:collection_path) { data_sources_path }
+      let(:member_path) { ->(source) { data_source_path(source) } }
+      let(:create_params) do
+        { data_source: {
+          name: "Sales DB",
+          adapter_type: "postgresql",
+          configuration: { host: "db.example.com" },
+          credentials: { username: "bi_reader", password: "pw" }
+        } }
+      end
+      let(:update_params) { { data_source: { name: "Renamed Source" } } }
+      # Both records share the same name, so the index markers are the
+      # per-record links the index renders (each contains the record id).
+      let(:own_marker) { data_source_path(own_resource) }
+      let(:foreign_marker) { data_source_path(foreign_resource) }
+    end
+  end
+
   describe "same-named organizations (plan §19.2 case 1)" do
     it "keeps two identically named organizations independent" do
       owner_a = create(:user)
