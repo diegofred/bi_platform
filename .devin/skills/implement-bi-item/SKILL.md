@@ -24,10 +24,13 @@ deviating silently.
 - Verify the environment before editing:
   - the repository is a git repo with a clean working tree (if not, stop and
     report — never absorb unrelated changes);
-  - Docker is available if the item's validation uses dockerized services
-    (D-03, D-04, I-04, I-05, I-06, I-07, I-08, Q-04, H-07). If Docker is
-    unavailable, stop and report; do not silently downgrade integration tests
-    to stubs.
+  - the runtime is local services, not Docker (owner decision recorded in
+    handoff §1.4): PostgreSQL must accept connections (`pg_isready`) and Redis
+    must answer (`redis-cli ping`) before any item that touches the database,
+    jobs, or cache. Items D-04 and any MySQL-path validation additionally
+    require the local MySQL service to be reachable. If a required local
+    service is down, stop and report; do not start containers and do not
+    silently downgrade integration tests to stubs.
 - Record: item ID, allowed/excluded files, prerequisites, acceptance criteria,
   validation commands, evidence location, commit policy.
 

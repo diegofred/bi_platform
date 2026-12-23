@@ -47,7 +47,12 @@ From plan §1.2, §11.5, §23 and §7.4:
 
 - **Stack (pinned via lockfile, no major upgrades mid-MVP):** Ruby 3.3+, Rails 8.x,
   PostgreSQL, Redis, Sidekiq, Hotwire/Stimulus, Tailwind CSS, Apache ECharts, Devise
-  (or Rails 8 built-in auth), Pundit, RSpec + FactoryBot, Docker Compose, GitHub Actions.
+  (or Rails 8 built-in auth), Pundit, RSpec + FactoryBot, GitHub Actions.
+- **Recorded deviation from plan §3/§22 (owner decision, 2026-12-23):** the MVP runs
+  entirely locally without Docker. PostgreSQL and Redis run as local system services
+  on the development host; integration tests (D-03, D-04, I-04, I-05, Q-04, H-07) run
+  against those local instances instead of containerized ones. Docker/Compose may be
+  reintroduced at deployment time (H-06) if the staging target requires it.
 - **Dependencies to justify at introduction:** `pg`, `mysql2`, `roo` (or maintained
   alternative), `csv` (stdlib), `rack-attack`, `strong_migrations`, `brakeman`,
   `bundler-audit`.
@@ -76,7 +81,7 @@ established by F-01/F-02 and all later items are measured against it.**
 
 | Area/file (planned) | Current responsibility | Coupling/pain | Callers or users | Existing tests | Change risk |
 |---|---|---|---|---|---|
-| Rails app skeleton, Docker, CI | none — greenfield | n/a | all later items | none | Low (foundational, done first) |
+| Rails app skeleton, local services, CI | none — greenfield | n/a | all later items | none | Low (foundational, done first) |
 | Identity/tenancy (org, membership, roles, policies) | none | every resource depends on it | all domain modules | none | High (expensive to fix later — plan §29) |
 | Connectors + ingestion | none | touches external systems; security-sensitive | sync jobs, datasets | none | High (SSRF, secrets, partial failures) |
 | Semantic layer (datasets, dims, metrics) | none | feeds Query Engine and Reports | query engine, reports | none | Medium |
@@ -112,32 +117,37 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 
 ### Epic 1 — Foundation (F)
 
-#### F-01 — Rails application skeleton with Docker Compose and local runtime
+#### F-01 — Rails application skeleton with local services and runtime
 
-- **Responsibility:** Create the Rails 8.x API+views app (Ruby 3.3+), PostgreSQL and
-  Redis via Docker Compose, Sidekiq worker process, health check endpoint, git init,
-  and a README covering local setup and execution.
+- **Responsibility:** Create the Rails 8.x API+views app (Ruby 3.3+), verify local
+  PostgreSQL and Redis system services (installed on the host, not containerized —
+  owner decision: run locally without Docker), Sidekiq worker process, health check
+  endpoint, and a README covering local setup and execution.
 - **Cohesion:** One deliverable: "the app runs locally and a trivial Sidekiq job
   executes." Everything else depends on it.
-- **Resulting behavior:** `docker compose up` starts web + worker + postgres + redis
-  (plan §22.2); `GET /up` returns 200; a smoke job enqueued via console is processed.
-- **Files:** `Gemfile`, `config/`, `db/` (placeholder), `docker-compose.yml`,
-  `Dockerfile`, `README.md`, `.gitignore`, `.ruby-version`.
+- **Resulting behavior:** With PostgreSQL and Redis running as local services, the app
+  (web + Sidekiq worker) starts and connects to both (plan §22.2 topology, local
+  processes instead of containers); `GET /up` returns 200; a smoke job enqueued via
+  console is processed.
+- **Files:** `Gemfile`, `config/`, `db/` (placeholder), `bin/`, `README.md`,
+  `.gitignore`, `.ruby-version`.
 - **Excluded:** all domain models, CI, auth.
 - **Prerequisites:** none. **Dependents:** everything.
 - **Unknowns:** none. **Status:** ready.
 - **Acceptance criteria:**
-  1. `docker compose up` boots web, worker, postgres, redis with no manual steps beyond
-     env file creation documented in README.
-  2. `GET /up` returns 200 and verifies DB + Redis connectivity.
-  3. A smoke job (`app/jobs/smoke_job.rb`) enqueued in console logs "processed" from the
-     worker within 10s.
-  4. README contains numbered setup steps that match reality.
-- **Validation:** run `docker compose up -d` → all four services healthy; `curl
-  localhost:3000/up` → 200; enqueue smoke job → worker log line appears.
-- **Contract:** inputs = none; outputs = running stack; side effects = docker volumes
-  for pg/redis data; cleanup = `docker compose down` documented; rollback = delete
-  branch.
+  1. PostgreSQL and Redis are running as local services (`pg_isready` and
+     `redis-cli ping` succeed); README documents how to start them if stopped.
+  2. `bin/rails server` boots with no manual steps beyond env/credentials setup
+     documented in README; it connects to the local PostgreSQL and Redis.
+  3. `GET /up` returns 200 and verifies DB + Redis connectivity.
+  4. A smoke job (`app/jobs/smoke_job.rb`) enqueued in console logs "processed" from
+     the Sidekiq worker within 10s.
+  5. README contains numbered setup steps that match reality.
+- **Validation:** `pg_isready` and `redis-cli ping` → success; start server and
+  `curl localhost:3000/up` → 200; enqueue smoke job → worker log line appears.
+- **Contract:** inputs = none; outputs = running app against local services; side
+  effects = databases created in local PostgreSQL; cleanup = `bin/rails db:drop`
+  documented; rollback = delete branch.
 
 #### F-02 — Test, lint, security and CI baseline
 
@@ -328,21 +338,21 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
   external PostgreSQL: `test_connection`, `discover_schema`, `list_tables`,
   `describe_table`, `extract` (full + cursor-based), `capabilities`; read-only
   connection, TLS when available, statement timeout, row/size limits.
-- **Cohesion:** One adapter, fully contract-conformant, testable against a dockerized
-  PostgreSQL.
+- **Cohesion:** One adapter, fully contract-conformant, testable against a local
+  PostgreSQL instance.
 - **Files:** `app/services/connectors/postgresql.rb`, `spec/services/connectors/postgresql_spec.rb`,
-  testcontainers/docker-test-db config, Gemfile (`pg`).
+  local test-database config, Gemfile (`pg`).
 - **Prerequisites:** D-02. **Dependents:** D-05, D-06, I-04, I-05.
 - **Unknowns:** none. **Status:** ready.
 - **Acceptance criteria:**
-  1. Contract shared example passes against a real dockerized PostgreSQL.
+  1. Contract shared example passes against a real local PostgreSQL.
   2. `test_connection` succeeds with valid creds, fails with a safe error (no
      connection string/token in message or logs) for invalid creds/unreachable host.
   3. `describe_table` returns column names + types; `extract` respects `limit` and
      streams in batches (memory bounded).
   4. Connection is read-only: an attempted write via the connector fails.
   5. Statement timeout configured; a long query is cancelled.
-- **Validation:** integration specs against dockerized PG (per plan §19.1); negative
+- **Validation:** integration specs against local PG (per plan §19.1); negative
   credential spec asserting secret absence.
 - **Contract:** inputs = DataSource configuration + credentials; outputs = schema
   metadata / record batches; side effects = none on source; rollback = revert files.
@@ -351,11 +361,11 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 
 - **Responsibility:** `Connectors::Mysql` with the same contract conformance as D-03.
 - **Cohesion:** Second adapter proving the contract generalizes; identical criteria.
-- **Files:** `app/services/connectors/mysql.rb`, specs, Gemfile (`mysql2`), dockerized
+- **Files:** `app/services/connectors/mysql.rb`, specs, Gemfile (`mysql2`), local
   MySQL test config.
 - **Prerequisites:** D-03 (pattern established). **Dependents:** D-05, D-06, I-04.
 - **Unknowns:** none. **Status:** ready.
-- **Acceptance criteria:** same five criteria as D-03, against dockerized MySQL.
+- **Acceptance criteria:** same five criteria as D-03, against local MySQL.
 - **Validation:** integration specs; contract shared example.
 - **Contract:** as D-03.
 
@@ -376,7 +386,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
   2. discover_schema creates/refreshes DataTable records with `columns_metadata`.
   3. Jobs re-validate tenant access server-side (T-02 rule) before running.
   4. Concurrent duplicate discovery for the same source is prevented or idempotent.
-- **Validation:** job specs (with fake connector + real dockerized PG), request specs,
+- **Validation:** job specs (with fake connector + real local PG), request specs,
   manual UI check.
 - **Contract:** inputs = source id; outputs = status + DataTable rows; rollback = revert.
 
@@ -505,13 +515,13 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
   S-04.
 - **Unknowns:** none. **Status:** ready.
 - **Acceptance criteria:**
-  1. Syncing a dockerized PG table twice produces identical analytics content (no
+  1. Syncing a local PG table twice produces identical analytics content (no
      duplicates) — idempotency proven.
   2. Counters (read/written/rejected) match the source row count on a clean run.
   3. A mid-pipeline failure (injected) marks the batch failed, leaves previous
      analytics intact, and a retry completes successfully.
   4. `last_synced_at` updates on the source; sync history is queryable.
-- **Validation:** job integration specs against dockerized PG; failure-injection spec.
+- **Validation:** job integration specs against local PG; failure-injection spec.
 - **Contract:** inputs = selected DataTable + strategy; outputs = published analytics
   table + batch records; cleanup = staging temp tables; rollback = revert jobs.
 
@@ -530,7 +540,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
   2. A failed run does not advance the cursor; retry re-reads the same window without
      duplicating published rows (upsert/dedup by primary key).
   3. Re-running with the same cursor is safe (plan §19.2 case 7).
-- **Validation:** integration specs with a mutable dockerized PG table.
+- **Validation:** integration specs with a mutable local PG table.
 - **Contract:** outputs = advanced checkpoint; rollback = revert.
 
 #### I-06 — CSV connector and manual upload ingestion
@@ -718,7 +728,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
   scheduled refresh if `refresh_interval` set. Record decision. **Status:** ready with
   recorded default.
 - **Acceptance criteria:**
-  1. Materializing a dataset over dockerized source data produces a typed analytics
+  1. Materializing a dataset over local source data produces a typed analytics
      table matching the definition (columns, types).
   2. Re-materialization replaces content atomically (I-03 criteria still hold).
   3. A definition change marks the dataset stale and requires re-materialization
@@ -829,7 +839,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - **Prerequisites:** Q-03. **Dependents:** Q-05, Q-06, R-01, R-03.
 - **Unknowns:** none. **Status:** ready.
 - **Acceptance criteria:**
-  1. Query against dockerized analytics data returns normalized typed results.
+  1. Query against local analytics data returns normalized typed results.
   2. A query exceeding the timeout is cancelled and recorded as failed with a safe
      message; row limit truncates and is flagged in metadata.
   3. Every execution (success/failure) creates a `QueryExecution` row with correct
@@ -837,7 +847,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
   4. A user lacking dataset permission gets an authorization error before execution
      (negative spec).
   5. Write attempts are impossible (read-only connection).
-- **Validation:** integration specs against dockerized PG incl. timeout (long query)
+- **Validation:** integration specs against local PG incl. timeout (long query)
   and authorization negatives.
 - **Contract:** outputs = normalized results + execution record; rollback = revert.
 
@@ -1188,7 +1198,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - **Prerequisites:** R-06, R-07, H-04. **Dependents:** release.
 - **Unknowns:** none. **Status:** ready.
 - **Acceptance criteria:**
-  1. The system test passes in CI against dockerized services (real PG source, real
+  1. The system test passes in CI against local services (real PG source, real
      Sidekiq).
   2. The manual runbook reproduces the flow with numbered steps and expected results.
   3. All §18 acceptance criteria (18.1–18.7) are each mapped to a passing test or
@@ -1201,7 +1211,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 ## 7. Prioritized build order
 
 ```markdown
-- [ ] F-01 — Rails skeleton, Docker Compose, Sidekiq, health check, README.
+- [ ] F-01 — Rails skeleton, local PostgreSQL/Redis, Sidekiq, health check, README.
 - [ ] F-02 — RSpec/RuboCop/brakeman/bundler-audit + CI baseline.
 - [ ] F-03 — Authentication.
 - [ ] T-01 — Organization, Membership, roles.
