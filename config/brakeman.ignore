@@ -1,0 +1,29 @@
+{
+  "ignored_warnings": [
+    {
+      "warning_type": "Mass Assignment",
+      "warning_code": 105,
+      "fingerprint": "bcb7a9ff03d2b36b9bd79b2831067fb7669c9bb9fe2fee4696a77dba8cd58e1b",
+      "check_name": "PermitAttributes",
+      "message": "Potentially dangerous key allowed for mass assignment",
+      "file": "app/controllers/memberships_controller.rb",
+      "line": 61,
+      "link": "https://brakemanscanner.org/docs/warning_types/mass_assignment/",
+      "code": "params.require(:membership).permit(:email_address, :role)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "MembershipsController",
+        "method": "membership_params"
+      },
+      "user_input": ":role",
+      "confidence": "Medium",
+      "cwe_id": [
+        915
+      ],
+      "note": "T-03: permit(:role) is intentional — role is constrained by the Membership enum allowlist (validate: true), so an attacker-supplied role can never take effect. Permitting :role is the strong-params convention of plan §15.2; suppressing the heuristic is safer than bypassing strong params."
+    }
+  ],
+  "used_fingerprints": [],
+  "note": "Every entry carries its justification in its note and in docs/evidence.md for the item that introduced it."
+}

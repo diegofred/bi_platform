@@ -108,3 +108,68 @@ UI).
 **Open items / follow-ups:**
 - T-03 must apply `scoped(model)` / `Current.organization` in its member-management surface and extend the role matrix with Pundit.
 - I-02+ jobs must resolve their organization through `TenantContext.resolve_organization!` (criterion 4 pattern); consider a shared job concern when the first real sync job lands.
+
+## T-03 — Pundit policies + member management (2026-12-23)
+
+**What was implemented:** Pundit integration (`pundit` 2.5.2 via `bundle add`)
+with `ApplicationPolicy` implementing the plan §6.2 role matrix (Owner: all;
+Admin: manage members/resources; Analyst: model data; Viewer: read shared
+reports) resolved server-side from the active membership in
+`Current.organization`, deny-by-default actions, and a fail-closed base
+`Scope`. `MembershipPolicy` adds member-management rules: Owner/Admin manage
+members; only Owner may grant the owner role, change a role to owner, or
+remove an Owner membership (AC 1/4). `MembershipsController` (index/create/
+update/destroy) with tenant-scoped lookups (foreign-org membership → 404),
+member add by email (existing user → active; unknown email → new user with a
+random hashed password, status "invited"), role change, and removal; policy
+enforcement via `verify_authorized`/`verify_policy_scoped` and a
+`Pundit::NotAuthorizedError` rescue in `ApplicationController` (HTML →
+redirect with safe generic alert; JSON → 403 `{error:{code:"forbidden"}}`).
+UI: members page (list, add form, per-row role select and remove button,
+owner option hidden from non-Owners) and a Members link on the home page
+hidden from roles without `index?` — UI hiding is backed by server-side
+denial (AC 3).
+
+**Changed files and responsibility:**
+- `app/policies/application_policy.rb` — role matrix + deny-by-default base policy/scope.
+- `app/policies/membership_policy.rb` — member-management rules incl. Owner protection.
+- `app/controllers/application_controller.rb` — Pundit integration, `pundit_user`, NotAuthorizedError rescue.
+- `app/controllers/memberships_controller.rb` — member CRUD, tenant-scoped, authorized.
+- `app/views/memberships/index.html.erb`, `app/views/home/show.html.erb` — management UI with unauthorized actions hidden.
+- `config/routes.rb` — `resources :memberships` (index/create/update/destroy).
+- `Gemfile`/`Gemfile.lock` — `pundit` 2.5.2 (declared dependency of this item; pinned stack §1.4).
+- `config/brakeman.ignore` — documented ignore of the `permit(:role)` heuristic (see deviations).
+- `spec/policies/application_policy_spec.rb`, `spec/policies/membership_policy_spec.rb`, `spec/requests/memberships_spec.rb` — role × action matrix, Owner protection, positives/negatives/cross-org/UI-hiding.
+- `spec/factories/users.rb` — sequenced email (test infrastructure fix, see deviations).
+
+**Deviations from the allowed-files list and reasons:**
+- `app/policies/membership_policy.rb` + its spec: record-specific rules (Owner protection) do not belong in the generic base policy; member management is this item's own surface, and per-resource policies extend the base exactly as later epics will.
+- `config/routes.rb`, `app/controllers/application_controller.rb`, `app/views/home/show.html.erb`: required to expose and enforce the item's surface (routes, enforcement in ApplicationController, UI hiding per AC 3).
+- `Gemfile`/`Gemfile.lock`: `pundit` is the gem this item's contract names.
+- `spec/factories/users.rb`: fixed default email collided when a spec creates 2+ users; sequenced (`user1@…`, `user2@…`). All pre-existing specs pass explicit emails, so no behavior change for them.
+- `config/brakeman.ignore`: brakeman flags any `permit(:role)` as a medium-confidence heuristic (SUSPICIOUS_KEYS). The role value is enum-allowlisted (`validate: true`), so the permit is the intended strong-params surface (§15.2); the ignore entry carries the justification inline. No check was disabled or weakened.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/policies spec/requests/memberships_spec.rb` → exit 0, 133 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 199 examples, 0 failures (baseline 66 before this item; all pre-existing specs green).
+- `bundle exec rubocop` → exit 0, 69 files, no offenses.
+- `bundle exec brakeman` → exit 0, no warnings (1 ignored with documented reason).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Local services verified before editing: `pg_isready` accepting, `redis-cli ping` → PONG.
+
+**Manual-check steps (member management):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails server`; sign in at `/session/new` (this user's first membership makes them Owner of a new org via `/organizations/new`).
+2. Home page shows a "Members" link (Owner); open it → member list shows the owner row.
+3. Add member with an existing user's email and role "Analyst" → notice "Member … added"; the row appears with status "active".
+4. Add member with an unknown email (e.g. `new@example.com`) → row appears with status "invited" (no password email is sent in MVP; the user cannot sign in until granted credentials).
+5. Change the new member's role via the row select → notice "Role updated"; row reflects the new role.
+6. Remove a non-owner member → row disappears.
+7. Sign in as an Admin member (seed via console: `Membership.create!(organization:, user:, role: "admin", status: "active")`): the add form has no "owner" option; changing an Owner's role or removing an Owner is impossible from the UI, and a direct request (`curl -b cookies.txt -X PATCH -d "membership[role]=viewer" localhost:3000/memberships/<owner membership id>`) redirects with "You are not allowed to perform this action." and the role is unchanged.
+8. Sign in as an Analyst or Viewer: no "Members" link on the home page; `curl -b cookies.txt localhost:3000/memberships` redirects with the same safe alert; POST/PATCH/DELETE to `/memberships` are likewise denied server-side.
+9. As any role, request a membership id of another organization (`curl -b cookies.txt -X DELETE localhost:3000/memberships/<foreign id>`) → 404, target untouched.
+
+**Open items / follow-ups:**
+- Invited users have no sign-in path yet (no invite email in MVP scope); a credential-granting flow is a Fase 2 candidate.
+- No DB-level "at least one active Owner" constraint yet; removing the last Owner membership is currently possible for an Owner. Consider a check constraint or model validation in a later hardening item.
+- Later resource policies (D-01, S-01, R-01, R-05) extend `ApplicationPolicy` and reuse its role helpers; T-04's isolation harness should cover the memberships surface too.

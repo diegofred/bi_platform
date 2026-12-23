@@ -2,4 +2,9 @@
 
 <p>Signed in as <strong><%= Current.user.email_address %></strong>.</p>
 
+<%# UI hides unauthorized actions; the server denies them regardless (T-03 AC 3). %>
+<% if policy(Membership).index? %>
+  <p><%= link_to "Members", memberships_path %></p>
+<% end %>
+
 <%= button_to "Sign out", session_path, method: :delete %>

@@ -1,0 +1,48 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Members</h1>
+
+<table>
+  <thead>
+    <tr>
+      <th>Email</th>
+      <th>Role</th>
+      <th>Status</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    <% @memberships.each do |membership| %>
+      <tr>
+        <td><%= membership.user.email_address %></td>
+        <td><%= membership.role %></td>
+        <td><%= membership.status %></td>
+        <td>
+          <% if policy(membership).update? %>
+            <% roles = Membership.roles.keys %>
+            <% roles -= %w[owner] unless policy(Membership).grant_owner? %>
+            <%= form_with model: membership, class: "inline" do |form| %>
+              <%= form.select :role, roles, selected: membership.role %>
+              <%= form.submit "Change role" %>
+            <% end %>
+          <% end %>
+          <% if policy(membership).destroy? %>
+            <%= button_to "Remove", membership_path(membership), method: :delete, form_class: "inline" %>
+          <% end %>
+        </td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<% if policy(Membership).create? %>
+  <h2>Add member</h2>
+  <%= form_with url: memberships_path do |form| %>
+    <% roles = Membership.roles.keys %>
+    <% roles -= %w[owner] unless policy(Membership).grant_owner? %>
+    <%= form.email_field :email_address, required: true, autofocus: true, placeholder: "user@example.com" %>
+    <%= form.select :role, roles, selected: "viewer" %>
+    <%= form.submit "Add member" %>
+  <% end %>
+<% end %>
