@@ -1,0 +1,106 @@
+module Ingestion
+  # I-04 — Coordinates the per-batch pipeline of plan §9.1 on top of the
+  # I-03 storage services and the I-02 lifecycle records. The two stages are
+  # driven by the two pipeline jobs:
+  #
+  #   extract_and_stage!  (IngestDataTableJob)      extract → raw → staging
+  #   publish!            (NormalizeIngestionBatchJob)  validate → publish
+  #
+  # Every terminal batch outcome is folded back into the batch record, the
+  # source/DataTable state and the parent SyncJob (finalize_sync!), so the
+  # sync history stays queryable (I-04 AC 4) and a failed batch never
+  # replaces valid analytics content (plan §5.2, I-04 AC 3).
+  class Orchestrator
+    STAGE_EXTRACT = "extract"
+    STAGE_PUBLISH = "publish"
+
+    class << self
+      # Stage 1: extract the source table into raw + staging and persist the
+      # counters. A pending batch is started; a running batch is a retry of
+      # an interrupted run (the Importer restarts it from a clean table set);
+      # a terminal batch is a no-op (idempotent on retry).
+      def extract_and_stage!(batch)
+        batch.start! if batch.status == "pending"
+        Importer.new(batch).load!
+      rescue StandardError => e
+        fail_batch!(batch, e, stage: STAGE_EXTRACT)
+        raise
+      end
+
+      # Stage 2: publish the validated staging batch into the analytics layer
+      # and record the outcome. BatchPublisher refuses anything but a fully
+      # accounted running batch, so a partial batch never reaches analytics.
+      def publish!(batch)
+        BatchPublisher.new(batch).publish!
+        batch.transition_to!(:succeeded)
+        record_sync_state!(batch)
+        invalidate_query_cache!(batch)
+        finalize_sync!(batch)
+      rescue StandardError => e
+        fail_batch!(batch, e, stage: STAGE_PUBLISH)
+        raise
+      end
+
+      # Marks a batch failed (or cancelled when it never started), records a
+      # sanitized error, cleans up the staging table (cleanup contract) and
+      # folds the outcome into the parent SyncJob. A batch that is already
+      # terminal keeps its state.
+      def fail_batch!(batch, error, stage:)
+        message = safe_error_message(batch.data_source, error)
+        batch.transition_to!(:failed) if batch.status == "running"
+        batch.transition_to!(:cancelled) if batch.status == "pending"
+      rescue SyncLifecycle::InvalidTransitionError
+        nil
+      else
+        batch.update!(error_details: { "stage" => stage, "error" => message })
+        BatchPublisher.new(batch).discard_staging!
+        finalize_sync!(batch)
+      end
+
+      # Folds a terminal batch into its parent SyncJob: once no batch of the
+      # sync is active, the aggregated counters are persisted and the sync
+      # reaches a terminal state (succeeded only when every batch succeeded).
+      def finalize_sync!(batch)
+        sync_job = batch.sync_job
+        batches = IngestionBatch.where(sync_job_id: sync_job.id).to_a
+        return if batches.any? { |candidate| candidate.status.in?(%w[pending running]) }
+
+        sync_job.update!(
+          records_read: batches.sum(&:records_read),
+          records_written: batches.sum(&:records_written),
+          records_rejected: batches.sum(&:records_rejected)
+        )
+        all_succeeded = batches.all? { |candidate| candidate.status == "succeeded" }
+        sync_job.transition_to!(all_succeeded ? :succeeded : :failed)
+      rescue SyncLifecycle::InvalidTransitionError
+        nil
+      end
+
+      # Q-05 hook — the query cache does not exist yet; this is the single
+      # place the pipeline touches for invalidation, so Q-05 can wire it
+      # without re-plumbing the pipeline.
+      def invalidate_query_cache!(_batch)
+        nil
+      end
+
+      private
+
+      # Post-publish state updates (plan §9.1 step 11): the source's
+      # last_synced_at and the DataTable's updated_at (the analytics table
+      # content itself is the materialized state, swapped atomically by the
+      # publisher). DataTable carries no own last_synced_at column; per-table
+      # sync times are queryable through the IngestionBatch history.
+      def record_sync_state!(batch)
+        batch.data_source.update!(last_synced_at: Time.current)
+        batch.data_table.touch
+      end
+
+      def safe_error_message(source, error)
+        secrets = source.credentials.is_a?(Hash) ? source.credentials.values.map(&:to_s) : []
+        Connectors::ConnectionGuard
+          .sanitize(error.message.to_s, secrets: secrets)
+          .first(500)
+      end
+    end
+  end
+end

@@ -1029,3 +1029,61 @@ a failed batch's staging table.
   H-05 (noted in README).
 - The analytics same-instance decision default must be confirmed before
   H-06 (deployment).
+
+## I-04 — Full-refresh ingestion pipeline (PostgreSQL source, end to end) (2026-12-23)
+
+**What was implemented (one line):** The plan §9.1 full-refresh vertical for
+DB sources — `SyncDataSourceJob` fans out per-table `IngestionBatch`es under
+one server-side-validated `SyncJob`, `IngestDataTableJob` runs stage 1
+(extract → raw → staging with counters persisted per chunk via
+`Ingestion::Importer`), `NormalizeIngestionBatchJob` runs stage 2 (validate →
+atomic publish → state updates → Q-05 cache-invalidation hook), and
+`Ingestion::Orchestrator` coordinates both stages, failure marking, staging
+cleanup and `SyncJob` finalization (counter aggregation, terminal state).
+
+**Changed files and responsibility:**
+- `app/services/ingestion/importer.rb` — row-moving mechanics of one batch: re-entrant raw/staging table preparation, streamed full-refresh extraction, parameterized raw inserts with the plan §5.2 provenance columns, `stage_rows` per chunk, counters persisted after every chunk.
+- `app/services/ingestion/orchestrator.rb` — `extract_and_stage!` / `publish!` stage coordination, `fail_batch!` (failed/cancelled transition, sanitized error_details, staging discard, sync finalization), `finalize_sync!` (aggregate counters + terminal sync state only when no batch is active), `record_sync_state!` (source `last_synced_at`, DataTable touch), `invalidate_query_cache!` (declared no-op Q-05 hook).
+- `app/jobs/sync_data_source_job.rb` — tenant re-validation (D-05 `authorized_source`), SyncJob creation + start (I-02 DB lock rejects a second active sync → logged no-op), table selection (explicit ids, else `selected_for_ingestion` full-refresh tables; incremental tables skipped and recorded in `SyncJob.metadata`), all batches created before any enqueue (prevents premature finalization), per-table `RecordNotUnique` tolerated, empty selection → cancelled.
+- `app/jobs/ingest_data_table_job.rb` — stage 1 job: server-side org re-resolution (T-02), terminal-batch no-op (idempotent retry), enqueues stage 2.
+- `app/jobs/normalize_ingestion_batch_job.rb` — stage 2 job: same guards, publishes via the orchestrator.
+- `spec/services/ingestion/{importer,orchestrator}_spec.rb`, `spec/jobs/{sync_data_source_job,ingest_data_table_job,normalize_ingestion_batch_job}_spec.rb` — 32 examples covering AC 1–4 incl. failure injection and retry.
+
+**Acceptance criteria status:**
+1. Syncing the local PG fixture twice produces identical analytics content (no duplicates) — end-to-end spec runs the full pipeline twice and asserts row-for-row equality. ✅
+2. Counters match the source row count on a clean run — batch and SyncJob aggregates asserted (25 items rows, 26 across both fixture tables). ✅
+3. Injected mid-pipeline failure (connector subclass raising after the first staged chunk; also a publication refusal via corrupted counters) marks the batch failed with a sanitized `error_details`, leaves the previous analytics content intact, discards staging, and a retry sync completes successfully. ✅
+4. `last_synced_at` updates on the source; sync history queryable (SyncJob + IngestionBatch records with statuses, timestamps, counters, metadata). ✅
+
+**Deviations from the contract and reasons:**
+1. **D-04 (MySQL) remains skipped** (first unchecked §7 line this run): blocked on local MySQL admin access (root is auth_socket-only; sudo needs the user's password) — unchanged across sessions; the question to the owner was declined this run, so the run moved to the next item per the skill's blocked-item rule. Must complete before any MySQL ingestion path.
+2. `SyncJob.metadata` contents defined here (free-form JSONB was left open by I-02): `strategy`, `tables_selected`, `tables_skipped`, `tables_locked`.
+3. DataTable carries no `last_synced_at` column (migrations are outside this item's allowed files); the materialized analytics content is the DataTable state update and `data_table.touch` bumps `updated_at` for future cache keys. Per-table sync times are queryable through the batch history.
+4. No same-batch concurrency lock: the I-02 DB lock prevents two active batches per table, but two concurrent runs of the *same* batch (e.g. a Sidekiq duplicate) are not locked; the re-entrant importer makes such a retry safe, and a real run lock is deferred to I-09 (retries/cancellation).
+5. Raw tables are kept after failures (provenance/audit layer, plan §5.2); only staging is discarded (cleanup contract).
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/ingestion/importer_spec.rb spec/services/ingestion/orchestrator_spec.rb` → exit 0, 12 examples, 0 failures.
+- `bundle exec rspec spec/jobs/sync_data_source_job_spec.rb spec/jobs/ingest_data_table_job_spec.rb spec/jobs/normalize_ingestion_batch_job_spec.rb` → exit 0, 20 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 497 examples, 0 failures (baseline 465 after I-03; +32 from this item).
+- `bundle exec rubocop` → exit 0, 127 files, no offenses.
+- `bundle exec brakeman` → exit 3 with **1 pre-existing warning**: "Possible SQL injection" at `app/services/ingestion/schema_manager.rb:102` (`create_staging_table`). Verified present at the baseline commit 23aa9e3 (brakeman run on stashed baseline reports the identical warning) — not introduced by this item; the identifiers are validated against the connector identifier regex and adapter-quoted (I-03 defense in depth). Recorded as an open item for the owner/D-07 follow-up; no cop or check weakened.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Local services verified before editing: `pg_isready` accepting, `redis-cli ping` → PONG; MySQL server reachable but admin access unavailable (D-04 blocker).
+- No new gems (no dependency changes). No interface, permission or behavior changes to previously completed items (all pre-existing specs green).
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails db:prepare`; the connector fixture exists after any test run (`psql -l | grep bi_connector_test`).
+2. In `bin/rails console`: `source = DataSource.first` (postgresql, fixture configuration); `table = source.data_tables.find_by(table_name: "connector_items")`; `table.update!(selected_for_ingestion: true)`.
+3. `SyncDataSourceJob.perform_now(source.organization_id, source.id, <owner/admin user id>)` → returns a running `SyncJob`; `SyncJob.last.metadata` shows `tables_selected` and `strategy: "full_refresh"`.
+4. After the Sidekiq worker (or `IngestDataTableJob.perform_now` + `NormalizeIngestionBatchJob.perform_now` per batch) finishes: `SyncJob.last.status` → `succeeded`; `IngestionBatch.last` → `succeeded` with `records_read == records_written == 25`, `records_rejected == 0`.
+5. In psql: `SELECT count(*) FROM analytics.dt<table_id>;` → 25; `SELECT count(*) FROM raw.s<source_id>_b<batch_id>;` → 25 with provenance columns filled; no `staging.b<batch_id>` table remains.
+6. Run step 3 again → a second succeeded SyncJob/batch pair and `analytics.dt<table_id>` still holds exactly 25 rows (no duplicates).
+7. `source.reload.last_synced_at` → set; `SELECT id, status, records_read, records_written, records_rejected, started_at, completed_at FROM sync_jobs;` shows the queryable history.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access (root is auth_socket-only; sudo needs the user's password) — must complete before any MySQL ingestion path (I-04+ for mysql sources).
+- Pre-existing brakeman medium-confidence SQL warning at `Ingestion::SchemaManager#create_staging_table` (present at baseline 23aa9e3): confirm the documented validation/quoting rationale with the owner or add a justified `config/brakeman.ignore` entry (D-07/H-04 candidates).
+- I-05 (incremental sync with cursor) reuses this pipeline shape with a cursor checkpoint; I-09 owns run-level locking, retries and cancellation (including same-batch duplicate runs).
+- Dead tuples from the in-place swap: VACUUM/repack strategy with H-05.
