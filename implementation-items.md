@@ -1231,7 +1231,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] I-04 — Full-refresh ingestion pipeline (PostgreSQL source).
 - [x] I-05 — Incremental sync with cursor.
 - [x] I-06 — CSV connector + upload ingestion.
-- [ ] I-07 — XLSX connector.
+- [x] I-07 — XLSX connector.
 - [ ] I-08 — REST API connector (pagination, auth, rate limits).
 - [ ] I-09 — Reliability: retries, dead-letter, cancellation.
 - [ ] I-10 — Sync operations UI.

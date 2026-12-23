@@ -259,6 +259,12 @@ GEM
     regexp_parser (2.13.4)
     reline (0.8.0)
       io-console (~> 0.9)
+    roo (4.0.0)
+      base64 (~> 0.2)
+      csv (~> 3)
+      logger (~> 1)
+      nokogiri (~> 1)
+      rubyzip (>= 3.0.0, < 4.0.0)
     rspec-core (3.13.7)
       rspec-support (~> 3.13.0)
     rspec-expectations (3.13.6)
@@ -310,6 +316,7 @@ GEM
       lint_roller (~> 1.1)
       rubocop (~> 1.92)
     ruby-progressbar (1.13.0)
+    rubyzip (3.9.0)
     securerandom (0.4.1)
     sidekiq (8.1.8)
       connection_pool (>= 3.0.0)
@@ -385,6 +392,7 @@ DEPENDENCIES
   puma (>= 5.0)
   pundit (>= 2.5)
   rails (~> 8.1.4, >= 8.1.4.1)
+  roo (>= 4.0)
   rspec-rails (>= 8.1)
   rubocop-rails-omakase
   rubocop-rspec (>= 3.11)
@@ -499,6 +507,7 @@ CHECKSUMS
   redis-client (0.32.0) sha256=f4f25913b4b14cd71bf30107fb368c42d7a45835a279c3f1c08b20927fb2ac4d
   regexp_parser (2.13.4) sha256=1d0547814f57e6f00946957bd0ca201bc42f42cfb08eee89df60998aedcd8a3b
   reline (0.8.0) sha256=20788797551cb692dfb7a6b7e2b7e4de8560f31ba96c13582b359c5851f59837
+  roo (4.0.0) sha256=83e25e85add9313fcf9d1e6c88720ce2bba2fa22590375eca23092be1d0690e8
   rspec-core (3.13.7) sha256=c64ff16d9788119805cbc6a3f4b6d87cc22417c2d25976a3330de136896b5469
   rspec-expectations (3.13.6) sha256=bf538ca6d367ff5b0d85a87fdb5c0c6038f2cd1308a0eeba07476caa02d22f35
   rspec-mocks (3.13.9) sha256=ea5c7ff3054a6098ca6039aacef80aec69d5a8a3ef80be8fc88337359b672a30
@@ -511,6 +520,7 @@ CHECKSUMS
   rubocop-rails-omakase (1.1.0) sha256=2af73ac8ee5852de2919abbd2618af9c15c19b512c4cfc1f9a5d3b6ef009109d
   rubocop-rspec (3.11.0) sha256=3be37ecf0330634f4e53e0491ed71424daf004e33120bb6c7c5e17d67267c091
   ruby-progressbar (1.13.0) sha256=80fc9c47a9b640d6834e0dc7b3c94c9df37f08cb072b7761e4a71e22cff29b33
+  rubyzip (3.9.0) sha256=e5087dd0f4604ae37a55b09b6f9fdc88b276e7c8fe057137591693da5639bf90
   securerandom (0.4.1) sha256=cc5193d414a4341b6e225f0cb4446aceca8e50d5e1888743fac16987638ea0b1
   sidekiq (8.1.8) sha256=27cde03db00d3b683b75225733a37f9b6537ef8067e7b377e216e553d21f9104
   solid_cable (4.1.0) sha256=828e3d509207b82b4f05f4e9c85f696994710679b52d511aa7f97ebd212d3226

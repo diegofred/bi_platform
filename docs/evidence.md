@@ -1297,3 +1297,79 @@ verbatim).
 - CSV type inference degrades mixed columns to text by design; a column mis-typed by its first 100 rows can reject later rows at staging (counted as `records_rejected`, never silently written) — acceptable for the MVP, revisit with the owner if real files hit it.
 - The upload store root (`tmp/csv_uploads`) is process-local; if the app is later deployed multi-node (H-06), uploads need shared or object storage — noted for the deploy decision.
 - I-07 (XLSX) should reuse this exact upload/store/ingest shape; I-10 (sync operations UI) will surface the sync history created here.
+
+## I-07 — XLSX connector (2026-12-23)
+
+**What was implemented:** `Connectors::Xlsx` (plan §8.3.5) implementing the full
+six-operation contract against an uploaded XLSX workbook, reusing the I-06
+upload/store/ingest shape end to end. The file is addressed by the opaque
+`CsvUploadStore` token (no caller-supplied path can reach the filesystem); the
+workbook is opened from a stream (roo extension-checks file paths, and the
+store's token names carry `.csv`). Sheet selection via
+`configuration["sheet_name"]` (first sheet by default; unknown name → safe,
+actionable error). The first row of the selected sheet is the header, names
+normalized to storage identifiers (same rules as CSV); cell values keep their
+workbook types (Integer/Float/Date/boolean — whole-valued floats normalized to
+integers), so the typed staging layer binds them directly. Type inference over
+a bounded 100-row sample maps to information_schema-style strings
+(`SchemaManager::TYPE_MAP` keys). `extract` is full-only (a cursor is rejected
+loudly), streams bounded batches, and enforces a hard 1,000,000-row cap.
+`capabilities` = `{incremental_sync: false, schema_discovery: true,
+pagination: false, read_only: true}`. Formula cells are read as their cached
+values (roo never evaluates formulas) and macros are ignored (roo has no VBA
+execution path) — specs assert hostile-looking formula expressions never run.
+The upload endpoint now accepts xlsx sources with the same validation rules as
+I-06 (extension `.xlsx`, real content type sniffed from the bytes with Marcel
+— an executable renamed .xlsx is rejected, a plain non-OOXML zip is rejected,
+10 MB size cap, row limit counted through roo's sheet metadata, no upload
+while a sync is active), and the Orchestrator deletes the uploaded workbook
+once its batch reaches a terminal state.
+
+**Decision recorded (plan §25.2 / handoff I-07):** XLSX parsing library =
+**roo 4.0.0** (the handoff's recorded default). Justification: maintained,
+pure-Ruby OOXML reader, reads cached formula values and ignores macros by
+design, no native build beyond nokogiri (already locked). Alternatives
+considered: none with a materially smaller dependency footprint.
+
+**Changed files and responsibility:**
+- `app/services/connectors/xlsx.rb` — the connector (contract + sheet selection + typed extract).
+- `spec/support/xlsx_fixture.rb` — builds real OOXML workbooks in-spec with rubyzip (multi-sheet, typed cells, formula cells with cached values); no binary fixtures committed.
+- `app/controllers/data_source_uploads_controller.rb` — per-adapter upload validation (extension/MIME/row-count/table-name derivation) for csv and xlsx.
+- `app/services/ingestion/orchestrator.rb` — `cleanup_source_file!` now covers xlsx sources too (uploaded workbooks would otherwise leak on disk).
+- `app/jobs/csv_upload_ingestion_job.rb` — adapter-aware safe failure message; behavior unchanged.
+- `app/views/data_sources/show.html.erb` — upload form for xlsx sources.
+- `Gemfile`/`Gemfile.lock` — `roo 4.0.0` (item contract) + transitive `rubyzip 3.9.0`.
+- Specs: `spec/services/connectors/xlsx_spec.rb` (28), `spec/requests/data_source_xlsx_uploads_spec.rb` (7), `spec/jobs/csv_upload_ingestion_job_spec.rb` (+4).
+
+**Deviations from the allowed-files list (with reasons):**
+- `data_source_uploads_controller.rb`, `show.html.erb`, `csv_upload_ingestion_job.rb`, `orchestrator.rb`: the item's contract is "typed extraction into the same pipeline as I-06; same upload validation rules" — without these, an xlsx source could not receive a file or would leak its temp workbook. I-06's evidence entry explicitly states I-07 should reuse this upload/store/ingest shape. No behavior of previously completed items changed (CSV path is parameterized, not altered; all pre-existing specs pass unmodified except one message string, below).
+- One existing assertion updated in `spec/requests/data_source_uploads_spec.rb`: the non-file-source rejection message is now "Only CSV and XLSX data sources accept file uploads." (was "Only CSV data sources…"). Same denial behavior, same safe-error convention.
+- `spec/support/xlsx_fixture.rb` (new): part of the item's "specs" scope; keeps fixtures real (roo parses the actual OOXML) without committing binaries.
+
+**Validation (exact commands, exit codes, counts):**
+- Local services before editing: `pg_isready` → accepting; `redis-cli ping` → PONG. (D-04 remains first unchecked in §7 but stays blocked on local MySQL admin access — root is auth_socket-only, sudo needs the user's password, recorded in the D-07/I-06 entries — so it was skipped with that reason again and I-07 was taken; no MySQL-path work was started.)
+- `bundle exec rspec spec/services/connectors/xlsx_spec.rb spec/requests/data_source_uploads_spec.rb spec/requests/data_source_xlsx_uploads_spec.rb spec/jobs/csv_upload_ingestion_job_spec.rb` → exit 0, 62 examples, 0 failures.
+- `bundle exec rspec` → exit 0, **595 examples, 0 failures** (39 new examples; the pre-existing 556 all pass unmodified — no spec weakened or deleted).
+- `bundle exec rubocop` → exit 0, 139 files, no offenses (after autocorrecting layout offenses in the new files).
+- `bundle exec brakeman -q` → exit 0 with exactly **1 pre-existing warning** (`Ingestion::SchemaManager#create_staging_table` line 102, present at baseline 23aa9e3); nothing new from this item.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Interface/permission/dependency changes: no interface changes (the registry already mapped `xlsx` → `Connectors::Xlsx`; the connector now exists, which is this item's declared outcome); no permission changes (`upload?` policy reused unchanged); dependency change = `roo 4.0.0` as declared by the item contract.
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails db:prepare`; sign in as an Owner/Admin of an organization.
+2. Create a data source with adapter `xlsx` (name only; configuration/credentials can stay `{}`), open its page → "Upload XLSX file" section shows "No file uploaded yet."
+3. Upload a file whose name does not end in `.xlsx` → red alert "The file must have a .xlsx extension."; nothing stored.
+4. Upload an executable renamed `something.xlsx` → alert "The file content is not XLSX (detected type: application/x-elf)." (or similar); nothing stored, no job enqueued.
+5. Upload a real multi-sheet workbook (e.g. sheets "Data" with headers id/name/amount and "Lookup") → green notice "XLSX file \"…\" uploaded; ingestion started."; the request returns immediately (processing happens in the background job).
+6. After the Sidekiq worker finishes: the source shows a succeeded sync; "Discovered tables" lists the file stem with typed columns (integer/text/numeric per cell types); the first sheet's data is in the analytics table.
+7. Upload the same workbook again → a second succeeded sync; the table still shows exactly the same row count (full-refresh swap, no duplicates).
+8. A workbook whose formula cell shows `=B2*2+10` extracts the cached value (e.g. 12), never the expression or an executed result; macros (.xlsm content) are ignored.
+9. Sign in as an Analyst or Viewer → the upload section is not rendered; `POST /data_sources/<id>/upload` directly → redirected with "You are not allowed to perform this action." (server-side denial).
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access — must complete before any MySQL ingestion path.
+- Pre-existing brakeman medium-confidence SQL warning at `Ingestion::SchemaManager#create_staging_table` (baseline 23aa9e3) — owner follow-up as recorded in I-03..I-05.
+- The upload store root (`tmp/csv_uploads`) is process-local and now serves both file adapters; the multi-node deployment note from I-06 applies unchanged.
+- XLSX extraction memory is bounded by the workbook itself (roo parses the selected sheet eagerly); the 10 MB upload cap bounds it. If larger workbooks are ever needed, revisit with streaming OOXML parsing — out of MVP scope.
+- I-08 (REST API connector) is next in §7 order; it reuses the I-04 pipeline shape and D-07 guards.

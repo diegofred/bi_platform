@@ -104,13 +104,13 @@ module Ingestion
           .first(500)
       end
 
-      # I-06 — the uploaded file of a csv source is temporary: once the batch
-      # reaches a terminal state (succeeded or failed) the file is deleted, so
-      # no stale upload lingers and a later sync without a fresh upload fails
-      # safely instead of re-reading old content. Non-file sources are
-      # unaffected.
+      # I-06/I-07 — the uploaded file of a csv or xlsx source is temporary:
+      # once the batch reaches a terminal state (succeeded or failed) the
+      # file is deleted, so no stale upload lingers and a later sync without
+      # a fresh upload fails safely instead of re-reading old content.
+      # Non-file sources are unaffected.
       def cleanup_source_file!(batch)
-        return unless batch.data_source.adapter_type == "csv"
+        return unless batch.data_source.adapter_type.in?(%w[csv xlsx])
 
         token = batch.data_source.configuration["file_token"]
         CsvUploadStore.delete(token) if token.present?

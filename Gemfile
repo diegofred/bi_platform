@@ -68,3 +68,5 @@ gem "capybara", ">= 3.40"
 gem "csv", ">= 3.3"
 
 gem "marcel", ">= 1.2"
+
+gem "roo", ">= 4.0"

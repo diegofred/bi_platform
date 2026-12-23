@@ -138,12 +138,12 @@ RSpec.describe "CSV uploads", type: :request do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "rejects the upload for a non-csv source" do
+    it "rejects the upload for a non-file source" do
       postgres = create(:data_source, organization:, adapter_type: "postgresql")
 
       post data_source_upload_path(postgres), params: { file: upload }
 
-      expect(flash[:alert]).to eq("Only CSV data sources accept file uploads.")
+      expect(flash[:alert]).to eq("Only CSV and XLSX data sources accept file uploads.")
       expect(CsvUploadIngestionJob).not_to have_been_enqueued
     end
   end

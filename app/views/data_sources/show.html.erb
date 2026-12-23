@@ -35,6 +35,17 @@
     <%= form.file_field :file, accept: ".csv,text/csv" %>
     <%= form.submit "Upload and ingest" %>
   <% end %>
+<% elsif @data_source.xlsx? && policy(@data_source).upload? %>
+  <h2>Upload XLSX file</h2>
+  <% if @data_source.configuration["original_filename"].present? %>
+    <p>Current file: <%= @data_source.configuration["original_filename"] %></p>
+  <% else %>
+    <p>No file uploaded yet.</p>
+  <% end %>
+  <%= form_with url: data_source_upload_path(@data_source), method: :post do |form| %>
+    <%= form.file_field :file, accept: ".xlsx" %>
+    <%= form.submit "Upload and ingest" %>
+  <% end %>
 <% end %>
 
 <h2>Discovered tables</h2>
