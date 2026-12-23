@@ -26,9 +26,10 @@
 
 <h2>Discovered tables</h2>
 <% if @data_source.data_tables.any? %>
+  <p><%= link_to "Browse tables and select for ingestion", data_source_data_tables_path(@data_source) %></p>
   <ul>
     <% @data_source.data_tables.order(:table_name).each do |table| %>
-      <li><%= table.table_name %> (<%= table.columns_metadata.size %> columns)</li>
+      <li><%= table.table_name %> (<%= table.columns_metadata.size %> columns)<%= " — selected" if table.selected_for_ingestion? %></li>
     <% end %>
   </ul>
 <% else %>

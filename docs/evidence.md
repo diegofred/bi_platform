@@ -645,3 +645,83 @@ concurrent duplicate discoveries are serialized and re-runs are idempotent
 - Stale DataTable rows for tables that disappear from the source are kept
   (not deleted) by design for now; a reconciliation rule can be added with
   I-01/I-04 if needed.
+
+## D-06 — Schema browsing UI with table selection (2026-12-23)
+
+**What was implemented:** Per-source browsing page
+(`GET /data_sources/:data_source_id/data_tables`) listing discovered tables
+with their columns rendered from `columns_metadata`, and per-table
+selection/display-name editing (`PATCH .../data_tables/:id`) persisting
+`selected_for_ingestion` and `display_name` — the handoff to ingestion
+(I-01). Access is nested under the tenant-scoped source (foreign source or
+table → 404) and authorized by the new `DataTablePolicy` (Owner/Admin/
+Analyst; Viewer denied server-side). The source page links to the browsing
+page and marks selected tables. Empty state (pre-discovery), persisted
+discovery error, and inline validation errors are rendered.
+
+**Changed files and responsibility:**
+- `app/controllers/data_tables_controller.rb` — nested index/update; tenant-scoped lookups; strong params (`selected_for_ingestion`, `display_name` only).
+- `app/policies/data_table_policy.rb` — model_data? gating + fail-closed Scope.
+- `app/views/data_tables/index.html.erb` — browsing/selection table with empty/error states and per-row forms (unique field ids).
+- `app/views/data_sources/show.html.erb` — "Browse tables" link + selected marker.
+- `app/models/data_table.rb` — `display_name` length validation (error path).
+- `config/routes.rb` — nested `resources :data_tables, only: %i[index update]`.
+- `spec/requests/data_tables_spec.rb`, `spec/system/data_table_selection_spec.rb` — coverage per acceptance criteria.
+
+**Deviations from the contract and reasons:**
+1. **New gem `capybara` (3.40.0) via `bundle add`** — required by the item's
+   own validation ("one Capybara system spec"); plan §3 lists Capybara for
+   browser testing. The system spec uses the `rack_test` driver because the
+   select-and-save flow is a plain form round-trip (no JavaScript); a real
+   JS driver (selenium/playwright) can be introduced when a UI item needs it
+   (R-02+).
+2. **T-04 harness not included as a shared example** for DataTable: the
+   harness's unconditional create examples assume a POST create endpoint,
+   which DataTable does not have (rows come from discovery, D-05). The
+   cross-tenant negatives of AC 3 are implemented in the harness's style
+   instead: foreign source index → 404, foreign table PATCH → 404 and
+   unchanged, table of another source under a forged path → 404.
+3. **`.rubocop.yml`** — extended the recorded integration-spec exclusion
+   (`RSpec/MultipleExpectations` / `RSpec/ExampleLength`) to
+   `spec/system/**/*`, same rationale (multi-step UI flows).
+4. **Analyst navigation entry point:** the browsing page is reachable by URL
+   for Analysts; the source page link is visible to Owner/Admin (the source
+   pages remain manage_resources?-gated, unchanged from D-01). A broader
+   Analyst navigation surface belongs to I-10/S-05.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/requests/data_tables_spec.rb spec/system` → exit 0, 13 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 390 examples, 0 failures (baseline 377 after D-05; +13).
+- `bundle exec rubocop` → exit 0, 101 files, no offenses.
+- `bundle exec brakeman` → exit 0, no warnings.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- No migrations in this item; `bin/rails db:migrate` → exit 0 (no-op).
+- Dependency change: `capybara` added (declared above).
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: app bootstrapped (`bin/rails db:prepare`), web server
+   running; a data source with a completed schema discovery (tables listed
+   on the source page).
+2. Sign in as Owner/Admin → open a data source → click "Browse tables and
+   select for ingestion": the page lists every discovered table with its
+   columns as "name (type)".
+3. For one table: change the display name, check "Selected", click Save →
+   flash "Table ... updated."; the row shows "yes" under "Selected for
+   ingestion"; reloading the page keeps both values.
+4. Clear the display name to a 201+ character string and Save → the page
+   re-renders with "Display name is too long" and the stored value is
+   unchanged.
+5. Sign in as an Analyst → visiting the tables page by URL works and
+   selection persists (role-gated to Analyst/Admin).
+6. Sign in as a Viewer → the page redirects to home with "You are not
+   allowed to perform this action."; the source page shows no browse link.
+7. Sign in as a member of another organization → the first organization's
+   tables URL returns 404.
+8. On a source with no discovery yet → the page shows "No tables discovered
+   yet" with a pointer to the source page.
+
+**Open items / follow-ups:**
+- I-01 builds the sync-strategy configuration on the selected tables.
+- A JS-driven system test (selenium/playwright) is deferred until a UI item
+  needs JavaScript (R-02+).
+- Analyst navigation entry point for the tables page (see deviation 4).

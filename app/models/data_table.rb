@@ -6,6 +6,7 @@ class DataTable < ApplicationRecord
   belongs_to :data_source
 
   validates :table_name, presence: true
+  validates :display_name, length: { maximum: 200 }
 
   # Tenant invariant (plan §6.3): a discovery row always belongs to the same
   # organization as its source, enforced here regardless of caller input.

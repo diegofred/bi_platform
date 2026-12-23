@@ -10,6 +10,7 @@ Rails.application.routes.draw do
       post :test_connection
       post :discover_schema
     end
+    resources :data_tables, only: %i[ index update ]
   end
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 

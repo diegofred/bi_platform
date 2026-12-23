@@ -62,3 +62,5 @@ gem "strong_migrations", ">= 3.0"
 gem "rubocop-rspec", ">= 3.11", groups: [ :development, :test ], require: false
 
 gem "pundit", ">= 2.5"
+
+gem "capybara", ">= 3.40"

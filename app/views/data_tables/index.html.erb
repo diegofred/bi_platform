@@ -1,0 +1,56 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Tables — <%= @data_source.name %></h1>
+<p>Adapter: <%= @data_source.adapter_type %> · Last discovery: <%= @data_source.last_discovery_at %></p>
+<% if @data_source.last_discovery_error.present? %>
+  <p style="color:red"><%= @data_source.last_discovery_error %></p>
+<% end %>
+
+<% if @data_tables.any? %>
+  <table>
+    <thead>
+      <tr>
+        <th>Table</th>
+        <th>Display name</th>
+        <th>Columns</th>
+        <th>Selected for ingestion</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @data_tables.each do |table| %>
+        <tr>
+          <td><%= table.table_name %></td>
+          <td>
+            <% if policy(table).update? %>
+              <%= form_with model: table, url: data_source_data_table_path(@data_source, table), class: "inline" do |form| %>
+                <%= form.text_field :display_name, id: "display_name_#{table.id}", aria_label: "Display name" %>
+                <%= form.label :selected_for_ingestion, "Selected", for: "selected_#{table.id}" %>
+                <%= form.check_box :selected_for_ingestion, id: "selected_#{table.id}" %>
+                <%= form.submit "Save" %>
+                <% if table.errors.any? %>
+                  <span style="color:red"><%= table.errors.full_messages.to_sentence %></span>
+                <% end %>
+              <% end %>
+            <% else %>
+              <%= table.display_name %>
+            <% end %>
+          </td>
+          <td>
+            <%= table.columns_metadata.map { |column| "#{column["name"]} (#{column["type"]})" }.join(", ") %>
+          </td>
+          <td><%= table.selected_for_ingestion ? "yes" : "no" %></td>
+          <td><%= link_to "Source", data_source_path(@data_source) %></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+<% else %>
+  <p>No tables discovered yet.</p>
+  <% if policy(@data_source).discover_schema? %>
+    <p>Run schema discovery from the <%= link_to "source page", data_source_path(@data_source) %>.</p>
+  <% end %>
+<% end %>
+
+<p><%= link_to "Back to data sources", data_sources_path %></p>
