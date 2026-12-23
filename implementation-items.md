@@ -1220,7 +1220,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] T-04 — Cross-tenant isolation harness.
 - [x] D-01 — DataSource model, CRUD, credential encryption.
 - [x] D-02 — Connector contract + registry.
-- [ ] D-03 — PostgreSQL connector (contract-complete).
+- [x] D-03 — PostgreSQL connector (contract-complete).
 - [ ] D-04 — MySQL connector.
 - [ ] D-05 — test_connection / discover_schema endpoints, jobs, status UI.
 - [ ] D-06 — Schema browsing + table selection UI.
