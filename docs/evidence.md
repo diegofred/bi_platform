@@ -173,3 +173,90 @@ denial (AC 3).
 - Invited users have no sign-in path yet (no invite email in MVP scope); a credential-granting flow is a Fase 2 candidate.
 - No DB-level "at least one active Owner" constraint yet; removing the last Owner membership is currently possible for an Owner. Consider a check constraint or model validation in a later hardening item.
 - Later resource policies (D-01, S-01, R-01, R-05) extend `ApplicationPolicy` and reuse its role helpers; T-04's isolation harness should cover the memberships surface too.
+
+## T-04 — Cross-tenant isolation harness (2026-12-23)
+
+**What was implemented:** A reusable shared example,
+`"a tenant-isolated resource"` (`spec/support/tenant_isolation.rb`), that
+proves two organizations owning identically configured resources cannot
+read, update, delete or reference each other's records (plan §19.2 cases
+1–2). It asserts: index lists only the current organization's record; a
+foreign resource is denied on read/update/delete (403/404) and left
+unchanged; a create with a forged top-level `organization_id` (the T-02
+forged-param pattern) lands in the current organization and never in the
+foreign one. The harness is parameterized by lets (`resource_sym`,
+`resource_attrs`, `collection_path`, `member_path`, `create_params`,
+`update_params`, `own_marker`, `foreign_marker`) and keyword arguments
+(`verbs`, `actor_role`), so later resource specs (D-01, S-01, R-01, R-05)
+call it with their own configuration. Applied now to `Membership` (the only
+tenant-owned resource with CRUD routes; no `show` route, so
+`verbs: %i[update destroy]`). The spec file adds the foundation-level
+org/model cases: same-named organizations stay independent (distinct slugs,
+cross-org PATCH → 404), a member of both organizations cannot manage their
+own membership of the other org through the current context, and the
+membership uniqueness is enforced at model level and DB level
+(`ActiveRecord::RecordNotUnique`).
+
+**Changed files and responsibility:**
+- `spec/support/tenant_isolation.rb` — the reusable shared example (allowed file).
+- `spec/requests/tenant_isolation_spec.rb` — harness applied to Membership + org-level and model/DB-level cases (allowed file).
+
+**Acceptance criteria status:**
+1. Same-named resources in orgs A and B: member of A gets 404 for B's
+   resource on PATCH/DELETE (GET index excludes it; no show route exists for
+   memberships — the harness's `verbs` option covers resources with show). ✅
+2. Creating a record referencing another org's parent is rejected: request
+   level via the harness's forged-parent examples (record is scoped to the
+   current organization, foreign org untouched); DB level via the
+   `(organization_id, user_id)` unique index (`RecordNotUnique`) and model
+   level via the uniqueness validation. A model-level cross-parent
+   rejection does not apply to Membership (a user may legitimately belong
+   to several organizations) — documented in the spec for later resources. ✅
+3. The harness is a shared example callable by later resource specs —
+   demonstrated by this spec's own `it_behaves_like` call and the usage
+   template in the file header. ✅
+
+**Deviations from the contract and reasons:** none. Test-only item: no
+production code, no gems, no interface/permission changes, no migrations.
+No cops were disabled to pass — the harness was restructured (single-
+expectation examples, ≤5 memoized helpers, omakase array spacing) until
+RuboCop passed clean.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/requests/tenant_isolation_spec.rb` → exit 0, 12 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 211 examples, 0 failures (baseline 199 before this item; all pre-existing specs green).
+- `bundle exec rubocop` → exit 0, 71 files, no offenses.
+- `bundle exec brakeman` → exit 0, no warnings (1 pre-existing ignored entry).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Local services verified before editing: `pg_isready` accepting, `redis-cli ping` → PONG.
+
+**Manual-check steps (isolation, reproducible without reading code):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails server`; two
+   registered users (A and B); each creates an organization named
+   identically (e.g. "Acme Analytics") via `/organizations/new`.
+2. In psql: `SELECT id, name, slug FROM organizations;` → two rows with the
+   same name and slugs `acme-analytics` / `acme-analytics-2`.
+3. Add user B as a member of A's org (sign in as A → Members → add B's
+   email as Analyst).
+4. Sign in as B (context resolves to B's own org): `curl -b cookies.txt
+   localhost:3000/memberships` → lists only B's org members; A's email is
+   absent from the page.
+5. As B, `curl -b cookies.txt -X PATCH -d "membership[role]=viewer"
+   localhost:3000/memberships/<A's membership id>` → 404; A's membership
+   role unchanged in psql.
+6. As B, `curl -b cookies.txt -X DELETE
+   localhost:3000/memberships/<A's membership id>` → 404; the row still
+   exists in psql.
+7. As B, `curl -b cookies.txt -X POST -d "membership[email_address]=x@example.com&membership[role]=analyst&organization_id=<A's org id>"
+   localhost:3000/memberships` → the new membership row in psql has
+   `organization_id` = B's org id (forged id ignored).
+
+**Open items / follow-ups:**
+- D-01, S-01, R-01, R-05 must call the harness for their resources
+  (`it_behaves_like "a tenant-isolated resource"` with their lets) and add
+  their own model-level cross-parent checks where a tenant-owned parent
+  record exists.
+- The harness's index assertions use response-body markers; JSON-API
+  resources (if any) should pass markers that appear in the JSON body.
+

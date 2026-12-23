@@ -1,0 +1,108 @@
+require "rails_helper"
+
+# T-04 — Cross-tenant isolation negative test suite (foundation level).
+#
+# Applies the shared harness (spec/support/tenant_isolation.rb) to the
+# tenant-owned resources that exist today and proves the organization-level
+# and model/database-level cases of plan §19.2. Later resource specs
+# (D-01, S-01, R-01, R-05) reuse the same harness for their resources, e.g.:
+#
+#   it_behaves_like "a tenant-isolated resource" do
+#     let(:resource_sym)    { :data_source }
+#     let(:resource_attrs)  { { name: "Sales DB" } }
+#     let(:collection_path) { data_sources_path }
+#     let(:member_path)     { ->(source) { data_source_path(source) } }
+#     let(:create_params)   { { data_source: { name: "Sales DB", ... } } }
+#     let(:update_params)   { { data_source: { name: "Renamed" } } }
+#     let(:own_marker)      { own_resource.name }
+#     let(:foreign_marker)  { foreign_resource.name }
+#   end
+
+RSpec.describe "Cross-tenant isolation", type: :request do
+  describe "Membership (first tenant-owned resource)" do
+    it_behaves_like "a tenant-isolated resource", verbs: %i[update destroy] do
+      let(:resource_sym) { :membership }
+      # Two organizations each have a member with the same role — the
+      # identically named resources of plan §19.2 case 1.
+      let(:resource_attrs) { { role: "analyst" } }
+      let(:collection_path) { memberships_path }
+      let(:member_path) { ->(membership) { membership_path(membership) } }
+      let(:create_params) do
+        { membership: { email_address: "harness.member@example.com", role: "analyst" } }
+      end
+      let(:update_params) { { membership: { role: "viewer" } } }
+      let(:own_marker) { own_resource.user.email_address }
+      let(:foreign_marker) { foreign_resource.user.email_address }
+    end
+  end
+
+  describe "same-named organizations (plan §19.2 case 1)" do
+    it "keeps two identically named organizations independent" do
+      owner_a = create(:user)
+      owner_b = create(:user)
+
+      org_a = Organization.new(name: "Acme Analytics")
+      expect(org_a.save_with_owner(owner_a)).to be(true)
+      org_b = Organization.new(name: "Acme Analytics")
+      expect(org_b.save_with_owner(owner_b)).to be(true)
+
+      expect(org_a.slug).to eq("acme-analytics")
+      expect(org_b.slug).to eq("acme-analytics-2")
+
+      sign_in owner_a
+      foreign_membership = org_b.memberships.find_by(user: owner_b)
+
+      patch membership_path(foreign_membership), params: { membership: { role: "viewer" } }
+
+      expect(response).to have_http_status(:not_found)
+      expect(foreign_membership.reload.role).to eq("owner")
+    end
+  end
+
+  describe "a member of both organizations" do
+    let(:org_a) { create(:organization) }
+    let(:org_b) { create(:organization) }
+
+    it "cannot manage their own membership of the other organization" do
+      user = create(:user)
+      # The earlier created_at makes org A the resolved tenant context.
+      create(:membership, organization: org_a, user: user, role: "admin", created_at: 2.minutes.ago)
+      foreign = create(:membership, organization: org_b, user: user, role: "admin")
+      sign_in user
+
+      patch membership_path(foreign), params: { membership: { role: "viewer" } }
+
+      expect(response).to have_http_status(:not_found)
+      expect(foreign.reload.role).to eq("admin")
+
+      expect do
+        delete membership_path(foreign)
+      end.not_to change(Membership, :count)
+
+      expect(response).to have_http_status(:not_found)
+      expect(foreign.reload.role).to eq("admin")
+    end
+  end
+
+  describe "model and database level (acceptance criterion 2)" do
+    it "rejects a duplicate membership at model level" do
+      membership = create(:membership)
+      duplicate = Membership.new(organization: membership.organization, user: membership.user, role: "viewer")
+
+      expect(duplicate).not_to be_valid
+      expect(duplicate.errors[:user_id]).to be_present
+    end
+
+    it "rejects a duplicate membership at the database level" do
+      membership = create(:membership)
+
+      expect { membership.dup.save(validate: false) }.to raise_error(ActiveRecord::RecordNotUnique)
+    end
+
+    # A user may legitimately belong to several organizations, so a
+    # model-level cross-parent rejection does not apply to Membership: the
+    # cross-organization create is rejected server-side instead (the
+    # harness's forged-parent example). Later resources with a tenant-owned
+    # parent record must add their own model-level cross-parent check here.
+  end
+end

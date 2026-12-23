@@ -1217,7 +1217,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] T-01 — Organization, Membership, roles.
 - [x] T-02 — Tenant context (server-side resolution + scoping).
 - [x] T-03 — Pundit policies + member management.
-- [ ] T-04 — Cross-tenant isolation harness.
+- [x] T-04 — Cross-tenant isolation harness.
 - [ ] D-01 — DataSource model, CRUD, credential encryption.
 - [ ] D-02 — Connector contract + registry.
 - [ ] D-03 — PostgreSQL connector (contract-complete).
