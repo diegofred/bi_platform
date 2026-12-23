@@ -20,6 +20,13 @@ RSpec/ExampleLength:
     - 'spec/requests/**/*'
     - 'spec/services/connectors/**/*'
 
+# Connector SSRF specs (D-07) stub the guard's private DNS resolver to prove
+# hostname-based SSRF/rebinding behavior without live DNS lookups; the
+# resolver is internal to the subject by design.
+RSpec/SubjectStub:
+  Exclude:
+    - 'spec/services/connectors/**/*'
+
 # Overwrite or add rules to create your own house style
 #
 # # Use `[a, [b, c]]` not `[ a, [ b, c ] ]`

@@ -110,4 +110,49 @@ RSpec.describe Organization, type: :model do
       expect(organization.errors[:name]).to be_present
     end
   end
+
+  describe "connector host allowlist (D-07)" do
+    it "defaults to an empty allowlist" do
+      expect(create(:organization).connector_host_allowlist).to eq([])
+    end
+
+    it "normalizes, trims and deduplicates entries" do
+      organization = build(:organization)
+      organization.connector_host_allowlist = [ " DB.Internal.Example ", "db.internal.example", "", "10.0.0.0/8" ]
+
+      expect(organization.connector_host_allowlist).to eq([ "db.internal.example", "10.0.0.0/8" ])
+    end
+
+    it "stores the allowlist in the settings JSONB" do
+      organization = create(:organization)
+      organization.update!(connector_host_allowlist: [ "db.internal.example" ])
+
+      expect(organization.reload.settings["connector_host_allowlist"]).to eq([ "db.internal.example" ])
+    end
+
+    it "accepts valid host and network entries" do
+      organization = build(:organization, connector_host_allowlist: %w[db.internal.example 10.0.0.0/8 192.168.1.5])
+
+      expect(organization).to be_valid
+    end
+
+    it "rejects an entry that is neither a host nor a network" do
+      organization = build(:organization, connector_host_allowlist: [ "not a host!" ])
+
+      expect(organization).not_to be_valid
+    end
+
+    it "reports the offending entry in the validation error" do
+      organization = build(:organization, connector_host_allowlist: [ "not a host!" ])
+      organization.valid?
+
+      expect(organization.errors[:connector_host_allowlist].join).to include("not a host!")
+    end
+
+    it "rejects a malformed CIDR entry" do
+      organization = build(:organization, connector_host_allowlist: [ "10.0.0.0/33" ])
+
+      expect(organization).not_to be_valid
+    end
+  end
 end

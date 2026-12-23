@@ -18,13 +18,17 @@ RSpec.describe ApplicationPolicy do
   # Role × capability matrix of plan §6.2.
   {
     "owner"   => { owner?: true, admin?: false, analyst?: false, viewer?: false,
-                   manage_members?: true, manage_resources?: true, model_data?: true, view_reports?: true },
+                   manage_members?: true, manage_resources?: true, manage_connector_settings?: true,
+                   model_data?: true, view_reports?: true },
     "admin"   => { owner?: false, admin?: true, analyst?: false, viewer?: false,
-                   manage_members?: true, manage_resources?: true, model_data?: true, view_reports?: true },
+                   manage_members?: true, manage_resources?: true, manage_connector_settings?: true,
+                   model_data?: true, view_reports?: true },
     "analyst" => { owner?: false, admin?: false, analyst?: true, viewer?: false,
-                   manage_members?: false, manage_resources?: false, model_data?: true, view_reports?: true },
+                   manage_members?: false, manage_resources?: false, manage_connector_settings?: false,
+                   model_data?: true, view_reports?: true },
     "viewer"  => { owner?: false, admin?: false, analyst?: false, viewer?: true,
-                   manage_members?: false, manage_resources?: false, model_data?: false, view_reports?: true }
+                   manage_members?: false, manage_resources?: false, manage_connector_settings?: false,
+                   model_data?: false, view_reports?: true }
   }.each do |membership_role, expectations|
     context "when the role is #{membership_role}" do
       let(:role) { membership_role }
@@ -38,7 +42,7 @@ RSpec.describe ApplicationPolicy do
   end
 
   context "when the user has no membership in the current organization" do
-    %i[owner? admin? analyst? viewer? manage_members? manage_resources? model_data? view_reports?].each do |capability|
+    %i[owner? admin? analyst? viewer? manage_members? manage_resources? manage_connector_settings? model_data? view_reports?].each do |capability|
       it "denies #{capability} (fail closed)" do
         expect(policy.public_send(capability)).to be(false)
       end

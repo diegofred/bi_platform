@@ -432,3 +432,124 @@ never disabled), and results are typed via `PG::BasicTypeMapForResults`.
 - D-04 (MySQL) repeats this pattern with `mysql2`; D-07 will centralize SSRF/private-range guards, hard row/size caps and log redaction — the connector currently relies on the read-only session, statement timeout and identifier validation only.
 - D-05 dispatches via `Connectors::Registry.resolve(data_source.adapter_type)`; surface `ConnectionError`/`QueryError` as safe user-facing errors there.
 - The `run_query` internal used by the read-only/timeout specs is private (white-box `send` in specs); if D-07 needs it publicly, that item declares it.
+
+---
+
+## D-07 — Connector network security guards (2026-12-23)
+
+**What was implemented (one line):** `Connectors::ConnectionGuard` — the shared
+cross-connector network-security layer of plan §8.4: SSRF destination validation
+(loopback/link-local/private/CGNAT/IPv6 ranges refused unless org-allowlisted,
+hostnames resolved and pinned to validated IPs against DNS rebinding, cloud
+metadata endpoint 169.254.169.254 covered by the link-local range), TLS
+verification forced on with no configuration bypass, bounded connect/read
+timeouts, row/response-size caps, and log redaction of secrets/connection
+strings — plus the admin-managed allowlist setting on `Organization` settings.
+
+**Changed files and responsibility:**
+- `app/services/connectors/connection_guard.rb` (new) — the guard: `validate_target!`
+  (port validation, resolution, blocked-range check, allowlist match, pinned-IP
+  return), `http_connection` (guarded Net::HTTP with timeouts + forced TLS
+  verification), `tls_options` (raises `TlsVerificationRequiredError` on any
+  verification-disabling key), `check_row_count!` / `check_response_size!`
+  (`CapExceededError`), `ConnectionGuard.sanitize` (secret/connection-string/
+  Bearer redaction for logs and user-facing errors).
+- `app/models/organization.rb` — `connector_host_allowlist` accessor stored in
+  the JSONB `settings` under `connector_host_allowlist`; normalization
+  (trim/downcase/dedupe) and validation that every entry is a valid host or
+  IP/CIDR network. This is the item's "admin allowlist setting on Organization
+  settings".
+- `app/policies/application_policy.rb` — deviation (below):
+  `manage_connector_settings?` (Owner/Admin only), the role gate for the
+  allowlist setting.
+- `spec/services/connectors/connection_guard_spec.rb` (new, 46 examples) —
+  blocked-range matrix (incl. IPv4-mapped IPv6 bypass attempts), DNS-based SSRF
+  and rebinding defense, allowlist (host, CIDR, case-insensitivity), port
+  validation, TLS option tampering, caps, redaction, and integration examples
+  against fake local endpoints (slow endpoint → read timeout; large payload →
+  size cap; self-signed TLS server → verification aborts).
+- `spec/models/organization_spec.rb` — allowlist accessor/normalization/
+  persistence/validation examples (7).
+- `spec/policies/application_policy_spec.rb` — `manage_connector_settings?`
+  added to the role × capability matrix and the no-membership fail-closed list.
+- `.rubocop.yml` — deviation (below): `RSpec/SubjectStub` excluded for
+  `spec/services/connectors/**/*`.
+
+**Deviations from the contract and reasons:**
+- `app/policies/application_policy.rb` is outside the literal allowed-files
+  list: the "admin" qualifier of the allowlist setting requires a role gate.
+  No settings-editing endpoint exists yet, so the gate is defined in the policy
+  (`manage_connector_settings?`, additive, no existing behavior changed) for
+  the future endpoint to enforce. Declared here so the next item adopts it.
+- `.rubocop.yml`: `RSpec/SubjectStub` now excluded for connector specs — the
+  SSRF/rebinding examples stub the guard's private DNS resolver (internal to
+  the subject by design) to avoid live DNS lookups. Same scoped-exclusion
+  precedent as D-03's `RSpec/MultipleExpectations`/`ExampleLength` exclusions;
+  no cop weakened outside `spec/services/connectors/**/*`.
+- The guard is NOT yet wired into `Connectors::Postgresql` — `postgresql.rb` is
+  outside this item's allowed-files list, and the handoff lists the guard's
+  dependents as "hardening of I-06..I-08". Wiring existing connectors to the
+  guard (and surfacing `BlockedHostError` safely) is recorded as a follow-up.
+
+**Acceptance criteria status:**
+1. Connection to `127.0.0.1`, `169.254.169.254`, `10.x/172.16.x/192.168.x`
+   (and `::1`, `fe80::`, `fc00::`, CGNAT, IPv4-mapped forms) refused unless
+   org-allowlisted; allowlist supports exact hosts, CIDR networks and
+   hostnames resolving into private ranges. ✅
+2. TLS verification failure aborts the connection (self-signed fake endpoint →
+   `OpenSSL::SSL::SSLError`); disabling verification via configuration is
+   impossible — `tls_options` raises `TlsVerificationRequiredError` for any
+   verification-related override key, and `http_connection` always forces
+   `VERIFY_PEER`. ✅
+3. Timeouts and size/row caps enforced: fake slow endpoint → `Net::ReadTimeout`
+   in < 5 s with `read_timeout_s: 1`; fake large endpoint → `CapExceededError`
+   past `max_response_bytes`; row cap unit-tested. ✅
+4. Log redaction proven by spec: a sanitized error logged through Rails
+   contains no secret substring; connection strings, `password=`/`token=`
+   assignments and Bearer tokens are redacted structurally. ✅
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/connectors/connection_guard_spec.rb
+  spec/models/organization_spec.rb spec/policies/application_policy_spec.rb`
+  → exit 0, 146 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 353 examples, 0 failures
+  (baseline 295 after D-03; +58 from this item).
+- `bundle exec rubocop` → exit 0, 88 files, no offenses (layout offenses fixed
+  by editing the code; no cop disabled).
+- `bundle exec brakeman` → exit 0, no warnings.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- No new gems (no dependency changes).
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: app bootstrapped (`bin/rails db:prepare`); no external
+   network needed.
+2. In `bin/rails console`:
+   `org = Organization.first` (or `create` one);
+   `org.connector_host_allowlist = ["10.0.0.0/8"]; org.save!` → succeeds;
+   `org.connector_host_allowlist = ["not a host!"]; org.save` → fails with
+   "is not a valid host or network".
+3. `guard = Connectors::ConnectionGuard.new(allowlist: org.connector_host_allowlist)`.
+4. `guard.validate_target!("169.254.169.254", 80)` → `BlockedHostError`
+   (metadata endpoint refused).
+5. `guard.validate_target!("10.1.2.3", 5432)` → succeeds now (org allowlists
+   10.0.0.0/8) and returns the pinned IP `"10.1.2.3"`.
+6. `Connectors::ConnectionGuard.new.validate_target!("127.0.0.1", 5432)` →
+   `BlockedHostError` (no allowlist → loopback refused).
+7. `guard.tls_options("verify_mode" => "VERIFY_NONE")` →
+   `TlsVerificationRequiredError` (no bypass exists).
+8. `guard.check_row_count!(1_000_001)` → `CapExceededError` with default caps.
+9. `Connectors::ConnectionGuard.sanitize('postgres://u:pw@db/x password=pw')`
+   → no `pw` in the returned string.
+
+**Open items / follow-ups:**
+- Wire `ConnectionGuard` into the existing `Connectors::Postgresql` (and all
+  later connectors) at the DataSource/job layer, passing
+  `organization.connector_host_allowlist`; surface `BlockedHostError` /
+  `CapExceededError` as safe user-facing errors (D-05's error surfacing).
+- `manage_connector_settings?` must be enforced by the endpoint that will edit
+  Organization settings (no such endpoint exists yet).
+- D-04 (MySQL) is blocked this session: the local MySQL server is up but
+  `root` is `auth_socket`-only and sudo requires the user's password, so the
+  test database/role could not be provisioned. `libmysqlclient-dev` is
+  installed, so `bundle add mysql2` will build once access exists.

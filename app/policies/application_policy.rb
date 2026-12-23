@@ -33,6 +33,10 @@ class ApplicationPolicy
   # Admin manages sources and resources.
   def manage_resources? = owner? || admin?
 
+  # Admin manages organization-level connector settings (D-07: the connector
+  # host allowlist lives in Organization settings).
+  def manage_connector_settings? = owner? || admin?
+
   # Analyst models data and creates reports (admins and owners inherit this).
   def model_data? = owner? || admin? || analyst?
 
