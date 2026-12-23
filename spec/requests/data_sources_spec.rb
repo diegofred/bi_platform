@@ -224,6 +224,103 @@ RSpec.describe "Data sources", type: :request do
     end
   end
 
+  describe "POST /data_sources/:id/test_connection (D-05)" do
+    let!(:source) { create(:data_source, organization:) }
+
+    it "enqueues the job with server-resolved tenant ids and redirects" do
+      expect {
+        post test_connection_data_source_path(source)
+      }.to have_enqueued_job(TestDataSourceConnectionJob)
+           .with(organization.id, source.id, admin.id).on_queue("default")
+
+      expect(response).to redirect_to(data_source_path(source))
+      expect(flash[:notice]).to eq("Connection test started.")
+    end
+
+    it "returns 404 for a source of another organization" do
+      foreign_source = create(:data_source)
+
+      expect {
+        post test_connection_data_source_path(foreign_source)
+      }.not_to have_enqueued_job(TestDataSourceConnectionJob)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "denies a viewer" do
+      viewer = create(:user)
+      create(:membership, organization:, user: viewer, role: "viewer")
+      sign_in viewer
+
+      expect {
+        post test_connection_data_source_path(source)
+      }.not_to have_enqueued_job(TestDataSourceConnectionJob)
+
+      expect(response).to redirect_to(root_path)
+      expect(flash[:alert]).to eq("You are not allowed to perform this action.")
+    end
+  end
+
+  describe "POST /data_sources/:id/discover_schema (D-05)" do
+    let!(:source) { create(:data_source, organization:) }
+
+    it "enqueues the job with server-resolved tenant ids and redirects" do
+      expect {
+        post discover_schema_data_source_path(source)
+      }.to have_enqueued_job(DiscoverDataSourceSchemaJob)
+           .with(organization.id, source.id, admin.id).on_queue("default")
+
+      expect(response).to redirect_to(data_source_path(source))
+      expect(flash[:notice]).to eq("Schema discovery started.")
+    end
+
+    it "returns 404 for a source of another organization" do
+      foreign_source = create(:data_source)
+
+      expect {
+        post discover_schema_data_source_path(foreign_source)
+      }.not_to have_enqueued_job(DiscoverDataSourceSchemaJob)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "denies an analyst" do
+      analyst = create(:user)
+      create(:membership, organization:, user: analyst, role: "analyst")
+      sign_in analyst
+
+      expect {
+        post discover_schema_data_source_path(source)
+      }.not_to have_enqueued_job(DiscoverDataSourceSchemaJob)
+
+      expect(response).to redirect_to(root_path)
+      expect(flash[:alert]).to eq("You are not allowed to perform this action.")
+    end
+  end
+
+  describe "show page status display (D-05 AC 1)" do
+    let!(:source) { create(:data_source, organization:) }
+
+    it "renders the recorded test outcome and safe error" do
+      source.update!(last_test_outcome: "failed", last_test_error: "could not connect to the PostgreSQL server")
+
+      get data_source_path(source)
+
+      expect(response.body).to include("Test outcome: failed")
+      expect(response.body).to include("could not connect to the PostgreSQL server")
+    end
+
+    it "renders discovered tables" do
+      create(:data_table, data_source: source, organization:, table_name: "connector_items",
+                          columns_metadata: [ { "name" => "id" }, { "name" => "amount" } ])
+
+      get data_source_path(source)
+
+      expect(response.body).to include("connector_items")
+      expect(response.body).to include("2 columns")
+    end
+  end
+
   describe "UI hiding of unauthorized actions (T-03 AC 3)" do
     it "hides the Data sources link from an analyst on the home page" do
       analyst = create(:user)

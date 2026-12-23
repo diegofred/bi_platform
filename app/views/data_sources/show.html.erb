@@ -6,8 +6,34 @@
 <p>Adapter: <%= @data_source.adapter_type %></p>
 <p>Status: <%= @data_source.status %></p>
 <p>Last tested: <%= @data_source.last_tested_at %></p>
+<% if @data_source.last_test_outcome.present? %>
+  <p>Test outcome: <%= @data_source.last_test_outcome %></p>
+  <% if @data_source.last_test_error.present? %>
+    <p style="color:red"><%= @data_source.last_test_error %></p>
+  <% end %>
+<% end %>
 <p>Last synced: <%= @data_source.last_synced_at %></p>
+<p>Last discovery: <%= @data_source.last_discovery_at %></p>
+<% if @data_source.last_discovery_error.present? %>
+  <p style="color:red"><%= @data_source.last_discovery_error %></p>
+<% end %>
 <pre><%= JSON.pretty_generate(@data_source.configuration) %></pre>
+
+<% if policy(@data_source).test_connection? %>
+  <%= button_to "Test connection", test_connection_data_source_path(@data_source), method: :post %>
+  <%= button_to "Discover schema", discover_schema_data_source_path(@data_source), method: :post %>
+<% end %>
+
+<h2>Discovered tables</h2>
+<% if @data_source.data_tables.any? %>
+  <ul>
+    <% @data_source.data_tables.order(:table_name).each do |table| %>
+      <li><%= table.table_name %> (<%= table.columns_metadata.size %> columns)</li>
+    <% end %>
+  </ul>
+<% else %>
+  <p>No tables discovered yet.</p>
+<% end %>
 
 <% if policy(@data_source).update? %>
   <p><%= link_to "Edit", edit_data_source_path(@data_source) %></p>

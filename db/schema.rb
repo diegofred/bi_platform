@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_195000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_200001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -25,9 +25,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_195000) do
     t.datetime "last_synced_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "last_test_outcome"
+    t.text "last_test_error"
+    t.datetime "last_discovery_at"
+    t.text "last_discovery_error"
     t.index ["organization_id"], name: "index_data_sources_on_organization_id"
     t.check_constraint "adapter_type::text = ANY (ARRAY['postgresql'::character varying, 'mysql'::character varying, 'rest_api'::character varying, 'csv'::character varying, 'xlsx'::character varying]::text[])", name: "data_sources_adapter_type_check"
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'disabled'::character varying]::text[])", name: "data_sources_status_check"
+  end
+
+  create_table "data_tables", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "data_source_id", null: false
+    t.string "schema_name"
+    t.string "table_name", null: false
+    t.string "display_name"
+    t.jsonb "columns_metadata", default: [], null: false
+    t.boolean "selected_for_ingestion", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["data_source_id", "table_name"], name: "index_data_tables_on_data_source_and_table_name", unique: true
+    t.index ["data_source_id"], name: "index_data_tables_on_data_source_id"
+    t.index ["organization_id"], name: "index_data_tables_on_organization_id"
   end
 
   create_table "memberships", force: :cascade do |t|
@@ -70,6 +89,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_195000) do
   end
 
   add_foreign_key "data_sources", "organizations"
+  add_foreign_key "data_tables", "data_sources"
+  add_foreign_key "data_tables", "organizations"
   add_foreign_key "memberships", "organizations"
   add_foreign_key "memberships", "users"
   add_foreign_key "sessions", "users"

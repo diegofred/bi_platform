@@ -1,5 +1,5 @@
 class DataSourcesController < ApplicationController
-  before_action :set_data_source, only: %i[ show edit update destroy ]
+  before_action :set_data_source, only: %i[ show edit update destroy test_connection discover_schema ]
 
   after_action :verify_authorized
   after_action :verify_policy_scoped, only: :index
@@ -58,6 +58,21 @@ class DataSourcesController < ApplicationController
     authorize @data_source
     @data_source.destroy!
     redirect_to data_sources_path, notice: "Data source \"#{@data_source.name}\" deleted."
+  end
+
+  # D-05 — Both operations run asynchronously (plan §9.3 jobs); the request
+  # returns immediately and the outcome is shown on the source page once the
+  # job records it. The job re-validates tenant access server-side (T-02).
+  def test_connection
+    authorize @data_source
+    TestDataSourceConnectionJob.perform_later(Current.organization.id, @data_source.id, Current.user.id)
+    redirect_to data_source_path(@data_source), notice: "Connection test started."
+  end
+
+  def discover_schema
+    authorize @data_source
+    DiscoverDataSourceSchemaJob.perform_later(Current.organization.id, @data_source.id, Current.user.id)
+    redirect_to data_source_path(@data_source), notice: "Schema discovery started."
   end
 
   private

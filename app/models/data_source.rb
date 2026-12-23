@@ -5,6 +5,10 @@ class DataSource < ApplicationRecord
 
   belongs_to :organization
 
+  # Tables discovered on this source (D-05); rows are refreshed by
+  # DiscoverDataSourceSchemaJob and consumed by D-06/I-*.
+  has_many :data_tables, dependent: :destroy
+
   enum :adapter_type, ADAPTER_TYPES.index_by(&:itself), validate: true
   enum :status, STATUSES.index_by(&:itself), validate: true
 

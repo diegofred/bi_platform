@@ -1222,7 +1222,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] D-02 — Connector contract + registry.
 - [x] D-03 — PostgreSQL connector (contract-complete).
 - [ ] D-04 — MySQL connector.
-- [ ] D-05 — test_connection / discover_schema endpoints, jobs, status UI.
+- [x] D-05 — test_connection / discover_schema endpoints, jobs, status UI.
 - [ ] D-06 — Schema browsing + table selection UI.
 - [x] D-07 — Connection guards (SSRF, TLS, timeouts, limits).
 - [ ] I-01 — Per-table sync strategy configuration.

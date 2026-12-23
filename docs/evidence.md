@@ -553,3 +553,95 @@ strings — plus the admin-managed allowlist setting on `Organization` settings.
   `root` is `auth_socket`-only and sudo requires the user's password, so the
   test database/role could not be provisioned. `libmysqlclient-dev` is
   installed, so `bundle add mysql2` will build once access exists.
+
+## D-05 — test_connection / discover_schema endpoints, jobs, status UI (2026-12-23)
+
+**What was implemented:** `POST /data_sources/:id/test_connection` and
+`POST /data_sources/:id/discover_schema` (plan §15.1) enqueueing
+`TestDataSourceConnectionJob` and `DiscoverDataSourceSchemaJob` on Sidekiq.
+Both jobs re-validate tenant access server-side (T-02 rule: organization
+re-resolved from the explicit id, source must belong to it, requester must
+still hold an active Owner/Admin membership — otherwise the job no-ops).
+Test outcomes (`last_test_outcome` succeeded/failed, safe redacted
+`last_test_error`) and discovery state (`last_discovery_at`,
+`last_discovery_error`) are persisted for the source page, which now shows
+the outcome, the safe error, and the discovered tables. Discovery
+creates/refreshes `DataTable` rows (plan §7.2) keyed by
+`(data_source_id, table_name)` under a transaction-scoped advisory lock, so
+concurrent duplicate discoveries are serialized and re-runs are idempotent
+(D-05 AC 4).
+
+**Changed files and responsibility:**
+- `db/migrate/20261223200000_add_outcome_tracking_to_data_sources.rb` — outcome/error columns on data_sources.
+- `db/migrate/20261223200001_create_data_tables.rb` — data_tables table (organization/data_source FKs, columns_metadata JSONB, unique index `(data_source_id, table_name)`).
+- `app/models/data_table.rb` — discovered-table model; tenant invariant `organization_id` mirrors the source's (before_validation).
+- `app/models/data_source.rb` — `has_many :data_tables, dependent: :destroy` (no orphan discovery rows on delete).
+- `app/jobs/concerns/data_source_context.rb` — shared server-side re-validation + safe error recording (D-07 `ConnectionGuard.sanitize` redaction, 500-char bound, secrets from the source's credentials).
+- `app/jobs/test_data_source_connection_job.rb` — runs the connector's `test_connection`, records outcome.
+- `app/jobs/discover_data_source_schema_job.rb` — runs `discover_schema`, publishes DataTable rows atomically under `pg_advisory_xact_lock`.
+- `app/controllers/data_sources_controller.rb` — the two member actions (authorize via Pundit, enqueue with server-resolved org/source/user ids, redirect).
+- `app/policies/data_source_policy.rb` — `test_connection?` / `discover_schema?` = `manage_resources?` (Owner/Admin only).
+- `config/routes.rb` — member POST routes.
+- `app/views/data_sources/show.html.erb` — action buttons (policy-gated), outcome/error display, discovered-tables list.
+- `spec/jobs/*`, `spec/models/data_table_spec.rb`, `spec/requests/data_sources_spec.rb` additions, `spec/factories/data_sources.rb` (data_table factory).
+
+**Deviations from the contract and reasons:**
+1. **D-04 (MySQL) deferred by owner decision (2026-12-23):** D-05's declared
+   prerequisite was taken as D-03 only. The registry already fails safely for
+   adapters without connectors (`ConnectorNotImplementedError`), and a job
+   spec proves a `mysql` source records a safe "not implemented" failure
+   instead of crashing. D-04 remains unchecked in §7 and must be completed
+   before MySQL-path ingestion work (I-04+ for mysql sources).
+2. **Files beyond the listed set:** migrations + `app/models/data_table.rb`
+   (required by the item's own responsibility: "DataTable rows created from
+   discovery"); `app/models/data_source.rb` association (required for the UI
+   and cascade); `.rubocop.yml` (extended the existing D-03-era exclusion of
+   `RSpec/MultipleExpectations`/`RSpec/ExampleLength` to `spec/jobs/**/*` —
+   the job specs are integration specs against the real local PostgreSQL,
+   the same rationale already recorded for `spec/requests` and
+   `spec/services/connectors`).
+3. **Discovery failures surface a sanitized connector message** (redacted,
+   bounded); unexpected non-connector errors are logged server-side with the
+   same redaction and stored in the same bounded form.
+4. **DataTable.schema_name is left null for now** — the connector contract
+   does not return a schema; populated when a connector reports it (I-01/I-04
+   may refine). `sync_strategy`/`sync_configuration`/`primary_key_metadata`
+   columns arrive with I-01 per its contract.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/jobs spec/models/data_table_spec.rb spec/requests/data_sources_spec.rb` → exit 0, 45 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 377 examples, 0 failures (baseline 295 after D-07; +82).
+- `bundle exec rubocop` → exit 0, 97 files, no offenses (no cop disabled; one exclusion extended as recorded above).
+- `bundle exec brakeman` → exit 0, no warnings.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0; `bin/rails db:rollback STEP=2` + re-migrate → exit 0.
+- No new gems (no dependency changes).
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: app bootstrapped (`bin/rails db:prepare`), local PostgreSQL
+   and Redis running, Sidekiq worker started (`bundle exec sidekiq`), web
+   server started (`bin/rails server`).
+2. Sign in as an Owner/Admin of an organization; open an existing
+   PostgreSQL data source (or create one pointing at a reachable database).
+3. Click "Test connection" → flash "Connection test started."; within
+   seconds the page shows `Test outcome: succeeded` and a fresh
+   "Last tested" timestamp.
+4. Edit the source so the password is wrong, repeat → the page shows
+   `Test outcome: failed` and the message "could not connect to the
+   PostgreSQL server (check host, port, database and credentials)" — no
+   password, host string or SQL in the message.
+5. Click "Discover schema" → flash "Schema discovery started."; the page
+   then lists the source's tables with column counts under "Discovered
+   tables"; clicking it again does not duplicate rows.
+6. Sign in as an Analyst or Viewer: the two buttons are not rendered; POSTing
+   either endpoint directly is denied server-side (redirect with the
+   authorization alert).
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains open — owner decision to defer; revisit
+  before any MySQL ingestion path (I-04+).
+- D-06 builds the full browsing/selection UI on the DataTable rows this item
+  creates.
+- Stale DataTable rows for tables that disappear from the source are kept
+  (not deleted) by design for now; a reconciliation rule can be added with
+  I-01/I-04 if needed.

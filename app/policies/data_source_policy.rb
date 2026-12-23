@@ -13,6 +13,11 @@ class DataSourcePolicy < ApplicationPolicy
 
   def destroy? = manage_resources?
 
+  # D-05 — async connector operations are source management actions.
+  def test_connection? = manage_resources?
+
+  def discover_schema? = manage_resources?
+
   class Scope < ApplicationPolicy::Scope
     def resolve
       return scope.none if user.nil? || Current.organization.nil?

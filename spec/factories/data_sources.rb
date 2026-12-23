@@ -7,4 +7,13 @@ FactoryBot.define do
     credentials { { "username" => "bi_reader", "password" => "s3cr3t-pw" } }
     status { "active" }
   end
+
+  factory :data_table do
+    organization
+    data_source
+    sequence(:table_name) { |n| "table_#{n}" }
+    display_name { table_name&.tr("_", " ") }
+    columns_metadata { [ { "name" => "id", "type" => "integer", "nullable" => false } ] }
+    selected_for_ingestion { false }
+  end
 end
