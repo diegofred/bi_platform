@@ -12,4 +12,16 @@ module DashboardsHelper
       "grid-column:span #{widget.width};"
     end
   end
+
+  # R-07 — the builder's mapping options for one widget: every filterable
+  # dimension of the widget's report's dataset, labeled with its declared
+  # type so a type-incompatible pick is visible before the save-time
+  # validation rejects it. A widget without an available report offers no
+  # mappings (its dataset is unknown).
+  def widget_dimension_options(widget)
+    return [] unless widget.report_available? && widget.report.dataset
+
+    widget.report.dataset.dimensions.where(filterable: true).order(:name)
+          .map { |dimension| [ "#{dimension.name} (#{dimension.data_type})", dimension.name ] }
+  end
 end

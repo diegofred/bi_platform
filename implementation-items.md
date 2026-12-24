@@ -1252,7 +1252,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] R-04 — Bar/line/pie/area charts.
 - [x] R-05 — Dashboard/Widget models + layout validation.
 - [x] R-06 — Dashboard Builder UI + read mode.
-- [ ] R-07 — Global filters with explicit mapping.
+- [x] R-07 — Global filters with explicit mapping.
 - [ ] R-08 — CSV export with injection protection.
 - [ ] H-01 — Audit events.
 - [ ] H-02 — Observability baseline.

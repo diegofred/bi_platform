@@ -76,6 +76,40 @@
     </div>
   <% end %>
 
+  <%# R-07 — global dashboard filters (plan §13.3): each filter declares a
+      label, a data type and an operator, plus an explicit mapping per
+      widget to a compatible dimension of that widget's dataset (the
+      options carry the type, and the save-time validation rejects a
+      non-dimension or type-incompatible mapping with a stable error —
+      same-named fields in different datasets are never auto-mapped). %>
+  <% if dashboard.persisted? && dashboard.dashboard_widgets.any? %>
+    <fieldset>
+      <legend>Global filters</legend>
+      <% dashboard.filter_definitions.each do |filter| %>
+        <div class="filter-row">
+          <%= text_field_tag "dashboard[filters][#{filter[:id]}][label]", filter[:label],
+                             placeholder: "Filter label", aria: { label: "Filter label" } %>
+          <%= select_tag "dashboard[filters][#{filter[:id]}][operator]",
+                         options_for_select(Dashboard::GLOBAL_FILTER_OPERATORS, filter[:operator]) %>
+          <%= select_tag "dashboard[filters][#{filter[:id]}][data_type]",
+                         options_for_select(Dimension::DATA_TYPES, filter[:data_type]) %>
+          <% dashboard.dashboard_widgets.order(:position, :id).each do |widget| %>
+            <div>
+              <%= label_tag "dashboard_filters_#{filter[:id]}_mappings_#{widget.id}",
+                            "Widget: #{widget.report&.name || 'unavailable'}" %>
+              <%= select_tag "dashboard[filters][#{filter[:id]}][mappings][#{widget.id}]",
+                             options_for_select(widget_dimension_options(widget), filter[:mappings][widget.id]),
+                             prompt: "Not mapped" %>
+            </div>
+          <% end %>
+          <button type="submit" name="builder_op"
+                  value="remove_filter:<%= filter[:id] %>">Remove filter</button>
+        </div>
+      <% end %>
+      <button type="submit" name="builder_op" value="add_filter">Add filter</button>
+    </fieldset>
+  <% end %>
+
   <div>
     <%= form.submit %>
   </div>

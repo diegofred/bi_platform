@@ -3769,3 +3769,135 @@ manage role).
 - The read mode executes each widget's query on every show request; Q-05's
   cache already deduplicates repeated runs, but per-request fan-out can be
   revisited with H-05 (performance baseline) if needed.
+
+## R-07 — Global dashboard filters with explicit field mapping (2026-12-24)
+
+**Run note (item selection):** the first unchecked §7 line was D-04 (MySQL
+connector), but this run could not process it: the local MySQL 8.4 service is
+up, yet no admin path exists to provision the D-04 test fixtures (test
+database + read-only role mirroring `ConnectorTestDatabase`) — `root` is
+socket-auth only, `sudo` requires a password, and user `diego` has no MySQL
+account. Per the skill's blocked-item rule, D-04 was skipped with this reason
+and the next unchecked item, R-07, was implemented instead. D-04 remains
+unchecked and blocked on MySQL admin access (owner action: provision
+`bi_connector_test` + a read-only role, or hand over admin credentials).
+
+**What was implemented:** dashboard-level global filters per plan §13.3 with
+an explicit mapping contract. `filters_configuration` now carries
+declarations only — `{"filters" => [{"id", "label", "data_type", "operator",
+"mappings" => { widget_id => dimension_name }}]}` — validated on every save
+(shape, ids, labels, type/operator allowlists, and every mapping pointing at
+a real widget of the dashboard and a filterable dimension of that widget's
+dataset whose type matches the filter's; a metric or a same-named field of
+another dataset is never accepted, so nothing is ever auto-mapped by name).
+At read time the submitted values (`filters[<id>]` query params) are coerced
+to the filter's declared type by the model; each widget's effective query
+definition merges only the filters explicitly mapped to it and runs through
+the unchanged Q-01 validator → Q-03 filter builder → Q-04 executor path, so
+filter values are bound parameters, never code. The builder form gains a
+"Global filters" fieldset (label/type/operator per filter plus a mapping
+select per widget, add/remove round trips in the BUILDER_OPERATIONS
+pattern), and the read mode renders one filter input per declaration with an
+auto-submitting Stimulus enhancement (`filter_controller.js`) over the
+no-JavaScript Apply button.
+
+**Changed files and responsibility:**
+- `app/models/dashboard.rb` — the §13.3 contract: save-time validation with
+  stable messages, `filter_definitions` normalization, `applied_filters`
+  value coercion, `effective_definition_for` merge, `next_filter_id` (allowed: filters_configuration handling in models).
+- `app/controllers/dashboards_controller.rb` — submitted-value acceptance
+  (declared ids + scalars only), widget_state over the merged definition,
+  builder add/remove-filter round trips, filters_configuration assembly
+  from the form, `filters: {}` strong-param permission (allowed: controller).
+- `app/views/dashboards/_form.html.erb` — the builder's Global filters
+  fieldset (allowed: filter UI).
+- `app/views/dashboards/show.html.erb` — the read mode's filter form
+  (allowed: filter UI).
+- `app/helpers/dashboards_helper.rb` — `widget_dimension_options` (the
+  mapping selects' per-widget dimension options; part of the filter UI —
+  see deviations).
+- `app/javascript/controllers/filter_controller.js` — new Stimulus
+  controller: auto-submit on change (allowed: filter_controller.js).
+- `spec/models/dashboard_global_filters_spec.rb` (20 examples),
+  `spec/requests/dashboard_global_filters_spec.rb` (8),
+  `spec/system/dashboard_global_filters_spec.rb` (5) — allowed: specs.
+
+**Deviations from the contract and reasons:**
+- `app/helpers/dashboards_helper.rb` is not named in the allowed-files list
+  (which says "filter UI"); the mapping selects' option lists are view logic
+  and Rails conventions place shared view helpers there. No other file
+  outside the list was touched.
+- Recorded decision: a global filter's operator set is the §11.3 scalar and
+  null operators (`equals not_equals contains greater_than
+  greater_than_or_equal less_than less_than_or_equal is_null is_not_null`).
+  `between`/`in` stay report-definition operators — their array values have
+  no single-input global filter UI in the MVP. The engine's filter path is
+  unchanged and still supports them for stored report definitions.
+- The stored `filters_configuration` shape (`filters` array with
+  `id/label/data_type/operator/mappings`) is this item's declared contract;
+  R-05 left the column as a free JSONB object and only `duplicate` copied it.
+- No new gems. Interface changes: only the ones this item declares
+  (Dashboard's four public filter methods, the two new builder operations,
+  the `filters` form namespace). Permission/security changes: none (the read
+  authorizer's `field_authorized?` default stands; filter values are
+  validated by Q-01 like any definition filter). Behavior of F-01..R-06:
+  unchanged — the full suite is green and the widget path without filters is
+  byte-identical (no submitted values → `effective_definition_for` returns
+  nil → the stored definition runs as before).
+
+**Validation commands and results:**
+- `bundle exec rspec spec/models/dashboard_global_filters_spec.rb
+  spec/requests/dashboard_global_filters_spec.rb
+  spec/system/dashboard_global_filters_spec.rb` → exit 0, 33 examples,
+  0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 1289 examples, 0 failures
+  (baseline 1256 after R-06; +33, exactly this item's specs).
+- `bundle exec rubocop` → exit 0, 250 files, no offenses (no cop disabled;
+  the spec files were restructured to satisfy RSpec/DescribeClass,
+  SpecFilePathFormat and MultipleMemoizedHelpers instead).
+- `bundle exec brakeman` (CI form: `--quiet --no-summary`) → exit 0; the one
+  medium-confidence SQL warning in `app/services/ingestion/schema_manager.rb`
+  is pre-existing (documented in the R-06 entry; that file is untouched by
+  this item — no new warnings).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0, no pending migrations (no migration in
+  this item; the `filters_configuration` column exists since R-05).
+- Local services verified before editing: `pg_isready` accepting,
+  `redis-cli ping` → PONG; MySQL reachable but not administrable (see run
+  note — irrelevant to R-07).
+
+**Manual-check steps (UI):**
+1. Preconditions: signed in as an Analyst of an organization with two
+   datasets, each with a report over a materialized dataset and a same-named
+   dimension (e.g. "name"), and a dashboard containing both reports as
+   widgets. Actions: open the dashboard's Edit page, click "Add filter",
+   fill the label, keep type "string" and operator "equals", map only the
+   first widget's select to its dimension, click "Update Dashboard".
+   Expected: "Dashboard updated." and the filter row persists after reload.
+2. Actions: open the dashboard's read page, type a value matching exactly
+   one row of the first widget's data into the filter input, click "Apply
+   filters" (or just leave the input — the page auto-submits on change with
+   JavaScript enabled). Expected: the first widget narrows to the matching
+   row(s); the second widget still shows all of its rows even though its
+   dataset's dimension has the same name (no auto-mapping).
+3. Actions: clear the filter input and re-apply. Expected: the first widget
+   shows all rows again (a blank value means "not applied").
+4. Actions: in Edit, set the filter's type to "number" while mapping a
+   string dimension, then "Update Dashboard". Expected: the save is rejected
+   with "… which is incompatible with the filter's number type" and the
+   mapping is not stored.
+5. Actions: on the read page, type `item 1'; DROP TABLE x; --` into the
+   filter and apply. Expected: the mapped widget renders its empty state
+   ("The query returned no rows"), no error page, and the analytics table is
+   intact (the value was bound as a parameter).
+6. Actions: in Edit, click "Remove filter" then "Update Dashboard".
+   Expected: the filter disappears from the builder and from the read page.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) is blocked on local MySQL admin access — owner
+  action required (see run note). It is the next §7 item once unblocked.
+- H-01 (audit events) may want to audit filters_configuration changes; the
+  save path is centralized in `DashboardsController#assign_form_attributes`.
+- The filter form auto-submits on every change event; a debounced text-input
+  submit can be added later if typing feels eager (the Apply button always
+  works).

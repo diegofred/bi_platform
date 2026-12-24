@@ -7,8 +7,9 @@ class DashboardsController < ApplicationController
   # submits the form, the controller persists the submitted state, applies
   # the operation to the saved dashboard and re-renders the builder. The
   # Stimulus dashboard_builder_controller is the drag/resize enhancement of
-  # the same form. The value may carry a target ("move_up:12").
-  BUILDER_OPERATIONS = %w[add_widget move_up move_down].freeze
+  # the same form. The value may carry a target ("move_up:12",
+  # "remove_filter:region").
+  BUILDER_OPERATIONS = %w[add_widget move_up move_down add_filter remove_filter].freeze
 
   def index
     authorize Dashboard
@@ -22,10 +23,13 @@ class DashboardsController < ApplicationController
 
   # R-06 — the read mode: each widget renders through its report's query
   # path with per-widget permission checks (widget_state), positioned by
-  # the stored §13.2 layout.
+  # the stored §13.2 layout. R-07 — the submitted global filter values are
+  # resolved against the stored §13.3 declarations first; each widget's
+  # effective definition merges only the filters explicitly mapped to it.
   def show
     authorize dashboard
     @widgets = dashboard.dashboard_widgets.includes(:report).order(:position, :id)
+    @applied_filters = dashboard.applied_filters(submitted_filter_values)
 
     respond_to do |format|
       format.html do
@@ -113,6 +117,12 @@ class DashboardsController < ApplicationController
       params[:builder_op].to_s.partition(":").last.to_i
     end
 
+    # R-07 — the raw target string: filter ids are declared strings, not
+    # widget record ids.
+    def builder_operation_argument
+      params[:builder_op].to_s.partition(":").last
+    end
+
     # Every builder round trip first persists the submitted state (so field
     # edits survive the round trip), applies the operation to the saved
     # dashboard and redirects back to the builder. A failed save re-renders
@@ -127,6 +137,8 @@ class DashboardsController < ApplicationController
                            alert: "Choose a report to add as a widget." unless add_widget
       when "move_up" then move_widget(-1)
       when "move_down" then move_widget(1)
+      when "add_filter" then add_filter
+      when "remove_filter" then remove_filter
       end
 
       # The operation changed the widget rows after the save, so the stored
@@ -164,6 +176,32 @@ class DashboardsController < ApplicationController
 
     def next_widget_position
       (@dashboard.dashboard_widgets.maximum(:position) || -1) + 1
+    end
+
+    # -- R-07 filter builder round trips -------------------------------------
+
+    # Adds an empty but valid filter declaration (label "New filter"); the
+    # builder form fills the label, type, operator and the per-widget
+    # mappings. Removes the targeted filter by its declared id.
+    def add_filter
+      @dashboard.filters_configuration = {
+        "filters" => filter_entries + [ { "id" => @dashboard.next_filter_id, "label" => "New filter",
+                                          "operator" => "equals", "data_type" => "string",
+                                          "mappings" => {} } ]
+      }
+      @dashboard.save!
+    end
+
+    def remove_filter
+      @dashboard.filters_configuration = {
+        "filters" => filter_entries.reject { |filter| filter["id"] == builder_operation_argument }
+      }
+      @dashboard.save!
+    end
+
+    def filter_entries
+      entries = @dashboard.filters_configuration.is_a?(Hash) ? @dashboard.filters_configuration["filters"] : nil
+      entries.is_a?(Array) ? entries : []
     end
 
     # -- R-06 layout derivation ----------------------------------------------
@@ -210,10 +248,13 @@ class DashboardsController < ApplicationController
     def widget_state(widget)
       return { status: :unavailable } unless widget.report_available?
 
-      validation = QueryEngine::Validator.validate(widget.report.query_definition,
-                                                   organization: Current.organization)
+      applied_definition = dashboard.effective_definition_for(widget, @applied_filters)
+      definition = applied_definition || widget.report.query_definition
+      validation = QueryEngine::Validator.validate(definition, organization: Current.organization)
       unless validation.valid?
-        return { status: :invalid, message: "the report's stored query definition is no longer valid" }
+        return { status: :invalid,
+                 message: applied_definition ? "the applied filters are not valid for this widget" :
+                           "the report's stored query definition is no longer valid" }
       end
 
       result = QueryEngine::Executor.execute_definition(
@@ -227,6 +268,21 @@ class DashboardsController < ApplicationController
     # safe, user-facing messages.
     rescue QueryEngine::ExecutionError, QueryEngine::ResolutionError => e
       { status: :error, message: e.message }
+    end
+
+    # R-07 — the read mode's submitted filter values (query params
+    # filters[<filter id>]). Only declared filter ids and scalar values are
+    # accepted; everything else is ignored. The values are data, never
+    # code: the model coerces them to the filter's declared type and the
+    # Q-01 engine re-validates the merged definition before anything runs.
+    def submitted_filter_values
+      raw = params[:filters]
+      return {} unless raw.is_a?(ActionController::Parameters) || raw.is_a?(Hash)
+
+      known_ids = dashboard.filter_definitions.index_by { |filter| filter[:id] }
+      raw.to_unsafe_h.select do |key, value|
+        known_ids.key?(key.to_s) && (value.is_a?(String) || value.is_a?(Numeric))
+      end.transform_values(&:to_s)
     end
 
     # Strong params: organization_id is never permitted — the tenant comes
@@ -243,17 +299,42 @@ class DashboardsController < ApplicationController
       if form.key?("layout_json")
         dashboard.layout = form["layout_json"].present? ? JSON.parse(form["layout_json"]) : {}
       end
+      # R-07 — the builder's filter rows assemble the §13.3 declaration;
+      # the model's save-time validation gates shape, operators and
+      # type-compatible dimension mappings.
+      dashboard.filters_configuration = build_filters_configuration(form["filters"]) if form.key?("filters")
       true
     rescue JSON::ParserError
       dashboard.errors.add(:base, "Layout must be valid JSON.")
       false
     end
 
+    # R-07 — assembles filters_configuration from the builder form: one
+    # entry per submitted filter id, with the per-widget mapping selects
+    # (an empty select means "not mapped" and is dropped — an unmapped
+    # widget is unaffected, plan §13.3).
+    def build_filters_configuration(submitted)
+      submitted = submitted.to_unsafe_h if submitted.respond_to?(:to_unsafe_h)
+      return { "filters" => [] } unless submitted.is_a?(Hash)
+
+      filters = submitted.filter_map do |id, attrs|
+        attrs = attrs.to_unsafe_h if attrs.respond_to?(:to_unsafe_h)
+        next unless attrs.is_a?(Hash)
+
+        mappings = attrs["mappings"].is_a?(Hash) ? attrs["mappings"] : {}
+        mappings = mappings.transform_values { |value| value.to_s.presence }.compact
+        { "id" => id.to_s, "label" => attrs["label"].to_s.strip, "operator" => attrs["operator"].to_s,
+          "data_type" => attrs["data_type"].to_s, "mappings" => mappings }
+      end
+      { "filters" => filters }
+    end
+
     def dashboard_params
       params.require(:dashboard).permit(
         :name, :description, :visibility, :layout_json,
         dashboard_widgets_attributes: [ :id, :report_id, :position, :width, :height, :_destroy,
-                                        { visualization_overrides: {} } ]
+                                        { visualization_overrides: {} } ],
+        filters: {}
       )
     end
 

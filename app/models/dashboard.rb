@@ -20,6 +20,29 @@ class Dashboard < ApplicationRecord
   MAX_COLUMNS = 24
   MAX_LAYOUT_WIDGETS = 100
 
+  # R-07 — global dashboard filters (plan §13.3). The stored
+  # filters_configuration declares filters, never values:
+  # {"filters" => [{"id", "label", "data_type", "operator",
+  #                 "mappings" => { widget_id => dimension_name }}]}.
+  # The mapping is the §13.3 explicit contract between the filter field
+  # and each widget's dataset — two same-named fields in different
+  # datasets are never assumed to be the same dimension, so only an
+  # explicitly mapped widget is affected. Values arrive per request and
+  # are re-validated by the Q-01 engine when the merged definition runs.
+  MAX_FILTERS = 10
+  MAX_FILTER_MAPPINGS = 100
+  MAX_FILTER_LABEL_LENGTH = 100
+  FILTER_ID_RE = /\A[A-Za-z0-9_-]{1,64}\z/
+  # The §11.3 operators a global filter may declare. between/in stay
+  # report-definition operators (their array values have no single-input
+  # global filter UI in the MVP); a dashboard filter is limited to scalar
+  # and null operators, all of which the engine's filter path already
+  # implements (Q-03).
+  GLOBAL_FILTER_OPERATORS = %w[equals not_equals contains greater_than
+                               greater_than_or_equal less_than
+                               less_than_or_equal is_null is_not_null].freeze
+  NULL_VALUE_OPERATORS = %w[is_null is_not_null].freeze
+
   belongs_to :organization
   belongs_to :created_by, class_name: "User", optional: true
   belongs_to :updated_by, class_name: "User", optional: true
@@ -35,6 +58,7 @@ class Dashboard < ApplicationRecord
 
   validates :name, presence: true
   validate :validate_layout
+  validate :validate_filters_configuration
 
   before_validation do
     self.layout = {} if layout.nil?
@@ -90,6 +114,94 @@ class Dashboard < ApplicationRecord
       entry
     end
     { "columns" => columns, "widgets" => entries }
+  end
+
+  # R-07 — the normalized filter declarations, with mappings keyed by the
+  # real widget record id (JSONB keys are strings). Only structurally
+  # recognizable entries are returned; the save-time validation is the
+  # gate, and a declaration that no longer resolves (a dataset changed
+  # after the save) simply maps to nothing at read time.
+  def filter_definitions
+    filters = filters_configuration.is_a?(Hash) ? filters_configuration["filters"] : nil
+    return [] unless filters.is_a?(Array)
+
+    filters.filter_map do |filter|
+      next unless filter.is_a?(Hash) && filter["id"].is_a?(String)
+
+      mappings = filter["mappings"].is_a?(Hash) ? filter["mappings"] : {}
+      mappings = mappings.select { |key, value| key.match?(/\A\d+\z/) && value.is_a?(String) && value.present? }
+                         .transform_keys(&:to_i)
+      { id: filter["id"], label: filter["label"].to_s, data_type: filter["data_type"].to_s,
+        operator: filter["operator"].to_s, mappings: mappings }
+    end
+  end
+
+  # R-07 — resolves the request's submitted filter values against the
+  # stored declarations. Each submitted value is coerced to the filter's
+  # declared type; a value that cannot be coerced is reported as an error
+  # and that filter is not applied (its widgets render unfiltered by it).
+  # A filter id that was never declared is ignored, and a blank value
+  # means "not applied" (clearing the input clears the filter). Null
+  # operators apply whenever their input is present and carry no value.
+  # The coerced values are validated again by the Q-01 engine when the
+  # merged definition runs — the values are data, never code.
+  def applied_filters(submitted_values = {})
+    submitted = submitted_values.is_a?(Hash) ? submitted_values : {}
+    submitted = submitted.transform_values { |value| value.respond_to?(:to_s) ? value.to_s : "" }
+
+    filter_definitions.map do |filter|
+      entry = filter.merge(applied: false, value: nil, raw: nil, error: nil)
+      next entry unless submitted.key?(filter[:id])
+
+      raw = submitted[filter[:id]]
+      entry[:raw] = raw
+      if NULL_VALUE_OPERATORS.include?(filter[:operator])
+        entry[:applied] = true
+        next entry
+      end
+      next entry if raw.blank?
+
+      coerced = coerce_filter_value(filter[:data_type], raw)
+      if coerced == :invalid
+        entry[:error] = "expects #{coercion_expectation(filter[:data_type])}"
+      else
+        entry[:applied] = true
+        entry[:value] = coerced
+      end
+      entry
+    end
+  end
+
+  # R-07 — the widget's effective query definition: the stored definition
+  # of its report plus one filter per applied global filter explicitly
+  # mapped to this widget (plan §13.3: no name-matching — an unmapped
+  # widget is unaffected). Returns nil when no filter applies, so the
+  # caller runs the report's own definition unchanged. The merged
+  # definition goes through the Q-01 validator and the Q-03 filter
+  # builder like any other definition.
+  def effective_definition_for(widget, applied)
+    applicable = applied.select { |entry| entry[:applied] && entry[:mappings][widget.id].present? }
+    return nil if applicable.empty?
+
+    base = widget.report&.query_definition
+    return nil unless base.is_a?(Hash)
+
+    merged = base.deep_dup
+    merged["filters"] = Array(merged["filters"]) + applicable.map do |entry|
+      filter = { "field" => entry[:mappings][widget.id], "operator" => entry[:operator] }
+      filter["value"] = entry[:value] unless NULL_VALUE_OPERATORS.include?(entry[:operator])
+      filter
+    end
+    merged
+  end
+
+  # R-07 — the builder's add-filter round trip: the next free filter id.
+  def next_filter_id
+    existing = filter_definitions.index_by { |filter| filter[:id] }
+    suffix = existing.size + 1
+    candidate = "filter_#{suffix}"
+    candidate = "filter_#{suffix += 1}" while existing.key?(candidate)
+    candidate
   end
 
   private
@@ -214,5 +326,132 @@ class Dashboard < ApplicationRecord
         entry
       end
       remapped
+    end
+
+    # R-07 AC 3 — the §13.3 filter contract, validated on every save with
+    # stable messages: shape, ids, labels, the declared type and operator,
+    # and every mapping pointing at a real widget of this dashboard and a
+    # filterable dimension of that widget's dataset whose type matches the
+    # filter's (a metric or a same-named field of another dataset is never
+    # accepted — the mapping is explicit, never inferred by name).
+    def validate_filters_configuration
+      unless filters_configuration.is_a?(Hash)
+        return errors.add(:filters_configuration, "must be an object")
+      end
+
+      filters = filters_configuration["filters"]
+      return if filters.nil?
+      unless filters.is_a?(Array)
+        return errors.add(:filters_configuration, "filters must be an array")
+      end
+      if filters.size > MAX_FILTERS
+        errors.add(:filters_configuration, "must not declare more than #{MAX_FILTERS} filters")
+      end
+
+      declared_ids = []
+      filters.each do |filter|
+        messages = validate_filter_entry(filter)
+        messages.each { |message| errors.add(:filters_configuration, message) }
+        declared_ids << filter["id"] if filter.is_a?(Hash) && filter["id"].is_a?(String)
+      end
+
+      declared_ids.tally.each_key do |id|
+        next unless declared_ids.count(id) > 1
+
+        errors.add(:filters_configuration, "filter id \"#{id}\" is declared more than once")
+      end
+    end
+
+    def validate_filter_entry(filter)
+      return [ "each filter must be an object" ] unless filter.is_a?(Hash)
+      return [ "each filter carries unknown keys" ] unless (filter.keys - %w[id label data_type operator mappings]).empty?
+
+      messages = []
+      id = filter["id"]
+      if id.is_a?(String) && id.match?(FILTER_ID_RE)
+        prefix = "filter \"#{id}\""
+      else
+        messages << "filter id must be 1-64 letters, digits, hyphens or underscores"
+        prefix = "filter"
+      end
+
+      label = filter["label"]
+      unless label.is_a?(String) && label.present? && label.length <= MAX_FILTER_LABEL_LENGTH
+        messages << "#{prefix} must carry a label of at most #{MAX_FILTER_LABEL_LENGTH} characters"
+      end
+      unless filter["data_type"].in?(Dimension::DATA_TYPES)
+        messages << "#{prefix} must declare a data type among: #{Dimension::DATA_TYPES.join(', ')}"
+      end
+      unless filter["operator"].in?(GLOBAL_FILTER_OPERATORS)
+        messages << "#{prefix} must use one of the operators: #{GLOBAL_FILTER_OPERATORS.join(', ')}"
+      end
+
+      messages.push(*validate_filter_mappings(filter, prefix))
+      messages
+    end
+
+    def validate_filter_mappings(filter, prefix)
+      mappings = filter["mappings"]
+      return [ "#{prefix} must carry a mappings object" ] unless mappings.is_a?(Hash)
+      return [ "#{prefix} must not map more than #{MAX_FILTER_MAPPINGS} widgets" ] if mappings.size > MAX_FILTER_MAPPINGS
+
+      messages = []
+      mappings.each do |widget_key, dimension_name|
+        unless widget_key.match?(/\A\d+\z/) && dashboard_widgets.exists?(widget_key.to_i)
+          messages << "#{prefix} maps an unknown widget (#{widget_key.inspect})"
+          next
+        end
+        unless dimension_name.is_a?(String) && dimension_name.present?
+          messages << "#{prefix} maps widget #{widget_key} to an empty dimension"
+          next
+        end
+
+        dimension = dashboard_widgets.find_by(id: widget_key.to_i)&.report&.dataset&.dimensions&.find_by(name: dimension_name)
+        if dimension.nil?
+          messages << "#{prefix} maps widget #{widget_key} to \"#{dimension_name}\", " \
+                      "which is not a dimension of that widget's dataset"
+        elsif !dimension.filterable?
+          messages << "#{prefix} maps widget #{widget_key} to \"#{dimension_name}\", " \
+                      "which cannot be used for filtering"
+        elsif filter["data_type"].in?(Dimension::DATA_TYPES) && dimension.data_type != filter["data_type"]
+          messages << "#{prefix} maps widget #{widget_key} to \"#{dimension_name}\" (#{dimension.data_type}), " \
+                      "which is incompatible with the filter's #{filter['data_type']} type"
+        end
+      end
+      messages
+    end
+
+    # R-07 — request values arrive as strings; the declared type decides
+    # the coercion. Strings (and date/datetime strings) pass through — the
+    # Q-01 engine binds them as parameters, never code.
+    def coerce_filter_value(data_type, raw)
+      case data_type
+      when "number"
+        begin
+          Integer(raw, 10)
+        rescue ArgumentError, TypeError
+          begin
+            Float(raw)
+          rescue ArgumentError, TypeError
+            :invalid
+          end
+        end
+      when "boolean"
+        case raw.downcase
+        when "true" then true
+        when "false" then false
+        else :invalid
+        end
+      else
+        raw
+      end
+    end
+
+    def coercion_expectation(data_type)
+      case data_type
+      when "number" then "a number"
+      when "boolean" then "true or false"
+      else "a value"
+      end
     end
 end

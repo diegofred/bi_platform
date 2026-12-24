@@ -5,6 +5,32 @@
 <p><%= @dashboard.description %></p>
 <p>Visibility: <%= @dashboard.visibility %></p>
 
+<%# R-07 — the read mode's global filter form: one input per declared
+    filter. Submitting re-renders the dashboard with the filters applied
+    through the engine's filter path (values are coerced to the filter's
+    declared type and re-validated by Q-01 — no injection path). The
+    filter controller auto-submits on change; the button is the
+    no-JavaScript path. %>
+<% if @dashboard.filter_definitions.any? %>
+  <%= form_tag dashboard_path(@dashboard), method: :get,
+               data: { controller: "filter", action: "change->filter#submit" } do %>
+    <fieldset>
+      <legend>Filters</legend>
+      <% @applied_filters.each do |filter| %>
+        <div>
+          <%= label_tag "filters_#{filter[:id]}", filter[:label] %>
+          <%= text_field_tag "filters[#{filter[:id]}]", filter[:raw] %>
+          <% if filter[:error] %>
+            <span class="filter-error"><%= filter[:error] %></span>
+          <% end %>
+        </div>
+      <% end %>
+      <%= submit_tag "Apply filters" %>
+      <%= link_to "Clear", dashboard_path(@dashboard) %>
+    </fieldset>
+  <% end %>
+<% end %>
+
 <%# R-06 — read mode: each widget renders through its report's query path
     (per-widget permission checks in the controller), positioned by the
     stored §13.2 layout when it has one and stacked in position order
