@@ -14,6 +14,7 @@ class DatasetsController < ApplicationController
 
   def show
     authorize dataset
+    @schema_columns = schema_columns
 
     respond_to do |format|
       format.html
@@ -21,9 +22,40 @@ class DatasetsController < ApplicationController
     end
   end
 
+  # S-05 — sample rows from the materialized analytics table (JSON per §15;
+  # HTML renders the show page with the preview panel filled in).
+  def preview
+    authorize dataset, :preview?
+    @preview = DataModeling::DatasetPreview.new(dataset, limit: preview_limit).call
+
+    respond_to do |format|
+      format.html { render :show }
+      format.json { render json: @preview }
+    end
+  rescue DataModeling::DatasetPreview::PreviewError => e
+    @preview_error = e.message
+    respond_to do |format|
+      format.html { render :show, status: :unprocessable_entity }
+      format.json { render json: { error: e.message }, status: :unprocessable_entity }
+    end
+  end
+
+  # S-05 — schema/field validation results over dimensions, metrics and
+  # relationships (JSON per §15; HTML renders the show page's panel).
+  def validate
+    authorize dataset, :validate?
+    @validation = DataModeling::DatasetValidator.new(dataset).call
+
+    respond_to do |format|
+      format.html { render :show }
+      format.json { render json: @validation }
+    end
+  end
+
   def new
     authorize Dataset
     @dataset = Current.organization.datasets.new
+    @source_tables = organization_tables
   end
 
   def create
@@ -36,12 +68,14 @@ class DatasetsController < ApplicationController
       redirect_to dataset_path(@dataset),
                   notice: "Dataset \"#{@dataset.name}\" created."
     else
+      @source_tables = organization_tables
       render :new, status: :unprocessable_entity
     end
   end
 
   def edit
     authorize dataset
+    @source_tables = organization_tables
   end
 
   def update
@@ -52,6 +86,7 @@ class DatasetsController < ApplicationController
       enqueue_materialization(@dataset, on_create: false)
       redirect_to dataset_path(@dataset), notice: "Dataset updated."
     else
+      @source_tables = organization_tables
       render :edit, status: :unprocessable_entity
     end
   end
@@ -69,25 +104,55 @@ class DatasetsController < ApplicationController
       @dataset ||= Current.organization.datasets.find(params[:id])
     end
 
-    # The definition arrives as a JSON textarea (the advanced editor; S-05
-    # replaces it with the guided builder). Parse failures are recorded on
-    # the model so the form re-renders with a safe error (§15.2).
+    # The guided builder (S-05) submits the selected source tables as ids;
+    # the advanced JSON path (definition_json) stays available for API
+    # callers and takes effect only when no table ids were sent.
     # organization_id is never permitted — the tenant comes from Current
-    # (plan §6.3).
+    # (plan §6.3); the model validates the ids against the organization's
+    # own DataTables.
     def assign_form_attributes(dataset)
       form = params.require(:dataset).permit(
-        :name, :description, :materialization_strategy, :refresh_interval, :definition_json
+        :name, :description, :materialization_strategy, :refresh_interval, :definition_json,
+        source_table_ids: []
       ).to_h
 
       dataset.name = form["name"] if form["name"]
       dataset.description = form["description"] if form.key?("description")
       dataset.materialization_strategy = form["materialization_strategy"] if form["materialization_strategy"].present?
       dataset.refresh_interval = form["refresh_interval"] if form.key?("refresh_interval")
-      dataset.definition = JSON.parse(form["definition_json"]) if form["definition_json"].present?
+      if form.key?("source_table_ids")
+        ids = Array(form["source_table_ids"]).filter_map do |id|
+          Integer(id) if id.to_s.match?(/\A\d+\z/)
+        end.uniq
+        dataset.definition = ids.empty? ? {} : { "source_tables" => ids }
+      elsif form["definition_json"].present?
+        dataset.definition = JSON.parse(form["definition_json"])
+      end
       true
     rescue JSON::ParserError
       dataset.errors.add(:base, "Definition must be valid JSON.")
       false
+    end
+
+    # The schema fields the guided forms offer (dimension/metric field
+    # selects): the current version's snapshot columns, deduplicated in
+    # snapshot order.
+    def schema_columns
+      snapshot = dataset.dataset_versions.find_by(version: dataset.current_version)&.schema_snapshot
+      Array(snapshot&.dig("tables")).flat_map { |table| Array(table["columns"]).map { |column| column["name"] } }
+                                    .uniq
+    end
+
+    def preview_limit
+      Integer(params[:limit])
+    rescue ArgumentError, TypeError
+      DataModeling::DatasetPreview::DEFAULT_LIMIT
+    end
+
+    # The org's discovered tables the guided builder offers (S-05); the
+    # model validates the submitted ids against this same scope.
+    def organization_tables
+      DataTable.where(organization_id: Current.organization.id).includes(:data_source).order(:table_name)
     end
 
     # S-04 recorded default — materialized table on dataset save: a dataset

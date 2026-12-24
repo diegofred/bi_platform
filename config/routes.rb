@@ -15,9 +15,16 @@ Rails.application.routes.draw do
     end
   end
   resources :datasets do
+    # S-05 — preview (sample rows) and validate (schema/field results) per §15.
+    member do
+      post :preview
+      post :validate
+    end
     # S-02 — semantic field management (dimensions/metrics of a dataset).
     resources :dimensions, only: %i[index create update destroy]
     resources :metrics, only: %i[index create update destroy]
+    # S-05 — relationship management for the modeling UI (S-03 model).
+    resources :dataset_relationships, only: %i[create destroy]
   end
   # I-06 — CSV upload for csv-adapter sources (file ingestion is never
   # processed in-request; the controller only validates, stores and enqueues).

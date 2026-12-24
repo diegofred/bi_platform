@@ -68,6 +68,29 @@
         89
       ],
       "note": "S-04: the staged CREATE TABLE interpolates only (a) the internal staging name staging.ds<id>_v<version>, validated by Ingestion::SchemaManager.validate_qualified_name! and adapter-quoted, and (b) column definitions whose names pass validate_identifier! + quote_column_name and whose types come from the closed SchemaManager TYPE_MAP (pg_type falls back to text for anything unknown). No caller-supplied string reaches the statement unvalidated; same false-positive class as the recorded I-03 baseline warning."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "bb89ba320a74cf666f1f2e70a44550d28631f004eb1b37e5b7c832450644c0f1",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/data_modeling/dataset_preview.rb",
+      "line": 58,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "ActiveRecord::Base.connection.select_all(\"SELECT #{columns.map do\n quote_column(name)\n end.join(\", \")} FROM #{Ingestion::SchemaManager.quoted_table_name(qualified)} LIMIT #{limit}\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "DataModeling::DatasetPreview",
+        "method": "fetch_rows"
+      },
+      "user_input": "columns.map do\n quote_column(name)\n end.join(\", \")",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "S-05: the preview SELECT interpolates only (a) column names from the dataset's own version schema snapshot, each passing Ingestion::SchemaManager.validate_identifier! (unquoted PostgreSQL identifier shape) and then connection.quote_column_name, (b) the internal table name analytics.ds<id>, validated by validate_qualified_name! and adapter-quoted, and (c) LIMIT as an Integer coerced and clamped to 1..100. No caller-supplied string reaches the statement unvalidated; identifier interpolation cannot be parameterized. Same false-positive class as the recorded I-03 baseline warning and the two S-04 entries."
     }
   ],
   "used_fingerprints": [],

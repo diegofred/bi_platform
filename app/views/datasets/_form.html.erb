@@ -24,11 +24,27 @@
     <%= form.label :refresh_interval, "Refresh interval (minutes)" %>
     <%= form.number_field :refresh_interval, min: 1 %>
   </div>
-  <div>
-    <%= form.label :definition_json, "Definition (JSON)" %>
-    <%= form.text_area :definition_json, rows: 8,
-                       value: dataset.definition_json_for_form %>
-  </div>
+
+  <%# S-05 — guided builder: the dataset models the ingested tables chosen
+      here; the ids are validated against the organization's own DataTables
+      (the advanced definition_json path stays available to API callers). %>
+  <fieldset>
+    <legend>Source tables</legend>
+    <%= hidden_field_tag "dataset[source_table_ids][]", "" %>
+    <% @source_tables.each do |table| %>
+      <div>
+        <%= check_box_tag "dataset[source_table_ids][]", table.id,
+                          dataset.definition_source_table_ids.include?(table.id),
+                          id: "dataset_source_table_#{table.id}" %>
+        <%= label_tag "dataset_source_table_#{table.id}",
+                      "#{table.table_name} (#{table.data_source.name})" %>
+      </div>
+    <% end %>
+    <% if @source_tables.empty? %>
+      <p>No tables discovered yet — run discovery on a data source first.</p>
+    <% end %>
+  </fieldset>
+
   <div>
     <%= form.submit %>
   </div>

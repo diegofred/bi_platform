@@ -1,0 +1,38 @@
+<section id="preview">
+  <h2>Preview</h2>
+
+  <% if policy(@dataset).preview? %>
+    <%= button_to "Preview rows", preview_dataset_path(@dataset) %>
+  <% end %>
+
+  <% if @preview_error %>
+    <p><%= @preview_error %></p>
+  <% end %>
+
+  <% if @preview %>
+    <p>Sample rows (up to <%= @preview[:limit] %>) from the materialized table.
+       Dataset status: <%= @dataset.status %>.</p>
+    <% if @preview[:rows].empty? %>
+      <p>The materialized table has no rows.</p>
+    <% else %>
+      <table>
+        <thead>
+          <tr>
+            <% @preview[:columns].each do |column| %>
+              <th><%= column %></th>
+            <% end %>
+          </tr>
+        </thead>
+        <tbody>
+          <% @preview[:rows].each do |row| %>
+            <tr>
+              <% @preview[:columns].each do |column| %>
+                <td><%= row[column] %></td>
+              <% end %>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    <% end %>
+  <% end %>
+</section>

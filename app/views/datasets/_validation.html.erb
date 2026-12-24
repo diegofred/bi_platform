@@ -1,0 +1,33 @@
+<section id="validation">
+  <h2>Validation</h2>
+
+  <% if policy(@dataset).validate? %>
+    <%= button_to "Validate", validate_dataset_path(@dataset) %>
+  <% end %>
+
+  <% if @validation %>
+    <% if @validation[:valid] %>
+      <p>The dataset model is valid: every dimension, metric and relationship
+         resolves against the current schema.</p>
+    <% else %>
+      <p>The dataset model has validation errors:</p>
+      <ul>
+        <% @validation[:dimensions].each do |dimension| %>
+          <% dimension[:errors].each do |message| %>
+            <li>Dimension <%= dimension[:name] %> <%= message %></li>
+          <% end %>
+        <% end %>
+        <% @validation[:metrics].each do |metric| %>
+          <% metric[:errors].each do |message| %>
+            <li>Metric <%= metric[:name] %> <%= message %></li>
+          <% end %>
+        <% end %>
+        <% @validation[:relationships].each do |relationship| %>
+          <% relationship[:errors].each do |message| %>
+            <li>Relationship to <%= relationship[:related_dataset] %>: <%= message %></li>
+          <% end %>
+        <% end %>
+      </ul>
+    <% end %>
+  <% end %>
+</section>

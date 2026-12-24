@@ -1,0 +1,63 @@
+<section id="metrics">
+  <h2>Metrics</h2>
+
+  <% if policy(@dataset).update? %>
+    <%= form_with model: [ @dataset, Metric.new ], local: true do |form| %>
+      <div>
+        <%= form.label :name %>
+        <%= form.text_field :name, required: true %>
+      </div>
+      <div>
+        <%= form.label :field_name, "Field" %>
+        <% if @schema_columns.present? %>
+          <%= form.select :field_name, @schema_columns, include_blank: true %>
+        <% else %>
+          <%= form.text_field :field_name %>
+        <% end %>
+      </div>
+      <div>
+        <%= form.label :aggregation %>
+        <%= form.select :aggregation, Metric::AGGREGATIONS, include_blank: true %>
+      </div>
+      <div>
+        <%= form.label :expression, "Expression (calculated metrics; leave field/aggregation empty)" %>
+        <%= form.text_field :expression %>
+      </div>
+      <%= form.submit "Add metric" %>
+    <% end %>
+  <% end %>
+
+  <% metrics = @dataset.metrics.order(:name) %>
+  <% if metrics.empty? %>
+    <p>No metrics defined yet.</p>
+  <% else %>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Definition</th>
+          <th>State</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% metrics.each do |metric| %>
+          <tr>
+            <td><%= metric.name %></td>
+            <td>
+              <% if metric.expression.present? %>
+                <%= metric.expression %>
+              <% else %>
+                <%= metric.aggregation %>(<%= metric.field_name %>)
+              <% end %>
+            </td>
+            <td><%= metric.is_active? ? "active" : "inactive" %></td>
+            <% if policy(metric).destroy? %>
+              <td><%= button_to "Remove", dataset_metric_path(@dataset, metric), method: :delete %></td>
+            <% end %>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% end %>
+</section>

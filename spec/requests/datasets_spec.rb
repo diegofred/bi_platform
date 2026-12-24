@@ -195,4 +195,160 @@ RSpec.describe "Datasets", type: :request do
       expect(response).to redirect_to(datasets_path)
     end
   end
+
+  describe "guided builder: source_table_ids (S-05)" do
+    it "builds the definition from the selected tables" do
+      expect { post datasets_path, params: { dataset: { name: "Guided", source_table_ids: [ table.id ] } } }
+        .to change(Dataset, :count).by(1)
+
+      dataset = Dataset.order(:created_at).last
+      expect(dataset.definition).to eq("source_tables" => [ table.id ])
+    end
+
+    it "clears the definition when no table is selected" do
+      dataset = create(:dataset, organization: organization, definition: { "source_tables" => [ table.id ] })
+
+      patch dataset_path(dataset), params: { dataset: { source_table_ids: [ "" ] } }
+
+      expect(dataset.reload.definition).to eq({})
+    end
+
+    it "rejects a selected table of another organization" do
+      foreign_table = create(:data_table)
+
+      post datasets_path, params: { dataset: { name: "Bad", source_table_ids: [ foreign_table.id ] } }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("references a table outside this organization")
+    end
+  end
+
+  describe "POST /datasets/:id/preview (S-05)" do
+    let(:dataset) { create(:dataset, :with_items_schema, organization: organization) }
+
+    def quoted_table
+      Ingestion::SchemaManager.quoted_table_name("analytics.ds#{dataset.id}")
+    end
+
+    before do
+      Ingestion::SchemaManager.ensure_schemas!
+      ActiveRecord::Base.connection.execute(
+        "CREATE TABLE #{quoted_table} (id integer, name text, amount integer, active boolean, updated_at timestamp)"
+      )
+      ActiveRecord::Base.connection.execute(
+        "INSERT INTO #{quoted_table} (id, name, amount, active, updated_at) VALUES " \
+        "(1, 'item 1', 10, true, '2026-01-01 00:00:00'), (2, 'item 2', 20, true, '2026-01-01 00:01:00')"
+      )
+    end
+
+    after { ActiveRecord::Base.connection.execute("DROP TABLE IF EXISTS #{quoted_table}") }
+
+    it "returns sample rows from the materialized table, tenant-scoped" do
+      post preview_dataset_path(dataset, format: :json)
+
+      expect(response).to have_http_status(:ok)
+      body = response.parsed_body
+      expect(body["columns"]).to eq(%w[id name amount active updated_at])
+      expect(body["rows"].first).to include("name" => "item 1")
+      expect(body["limit"]).to eq(20)
+    end
+
+    it "caps the requested limit" do
+      post preview_dataset_path(dataset, format: :json), params: { limit: 1000 }
+
+      expect(response.parsed_body["limit"]).to eq(100)
+    end
+
+    it "renders the preview panel on the show page (html)" do
+      post preview_dataset_path(dataset)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("item 1")
+    end
+
+    it "fails safely when the dataset was never materialized" do
+      ActiveRecord::Base.connection.execute("DROP TABLE IF EXISTS #{quoted_table}")
+
+      post preview_dataset_path(dataset, format: :json)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["error"]).to include("not been materialized yet")
+    end
+
+    it "returns 404 for a dataset of another organization" do
+      foreign = create(:dataset, :with_items_schema)
+
+      post preview_dataset_path(foreign)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "denies a viewer server-side" do
+      viewer = create(:user)
+      create(:membership, organization:, user: viewer, role: "viewer")
+      sign_in viewer
+
+      post preview_dataset_path(dataset)
+
+      expect(response).to redirect_to(root_path)
+      expect(flash[:alert]).to eq("You are not allowed to perform this action.")
+    end
+  end
+
+  describe "POST /datasets/:id/validate (S-05)" do
+    let(:dataset) { create(:dataset, :with_items_schema, organization: organization) }
+
+    it "reports a valid model" do
+      create(:dimension, dataset: dataset, name: "Product", field_name: "name", data_type: "string")
+      create(:metric, dataset: dataset, name: "Total", field_name: "amount", aggregation: "SUM")
+
+      post validate_dataset_path(dataset, format: :json)
+
+      expect(response).to have_http_status(:ok)
+      body = response.parsed_body
+      expect(body["valid"]).to be(true)
+      expect(body["dimensions"].sole["errors"]).to be_empty
+      expect(body["metrics"].sole["errors"]).to be_empty
+    end
+
+    it "reports field errors for a stale dimension" do
+      create(:dimension, dataset: dataset, name: "Product", field_name: "name", data_type: "string")
+      other_table = create(:data_table, data_source: create(:data_source, organization: organization),
+                                        table_name: "connector_other",
+                                        columns_metadata: [ { "name" => "other_id", "type" => "integer",
+                                                              "nullable" => false } ])
+      dataset.update!(definition: { "source_tables" => [ other_table.id ] })
+
+      post validate_dataset_path(dataset, format: :json)
+
+      body = response.parsed_body
+      expect(body["valid"]).to be(false)
+      expect(body["dimensions"].sole["errors"].join).to include('references the field "name"')
+    end
+
+    it "renders the validation panel on the show page (html)" do
+      post validate_dataset_path(dataset)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("The dataset model is valid")
+    end
+
+    it "returns 404 for a dataset of another organization" do
+      foreign = create(:dataset, :with_items_schema)
+
+      post validate_dataset_path(foreign)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "denies a viewer server-side" do
+      viewer = create(:user)
+      create(:membership, organization:, user: viewer, role: "viewer")
+      sign_in viewer
+
+      post validate_dataset_path(dataset)
+
+      expect(response).to redirect_to(root_path)
+    end
+  end
 end

@@ -1,0 +1,72 @@
+<section id="relationships">
+  <h2>Relationships</h2>
+
+  <% if policy(@dataset).update? %>
+    <%= form_with model: [ @dataset, DatasetRelationship.new ], local: true do |form| %>
+      <div>
+        <%= form.label :related_dataset_id, "Related dataset" %>
+        <%= form.collection_select :related_dataset_id,
+                                   @dataset.organization.datasets.where.not(id: @dataset.id).order(:name),
+                                   :id, :name, include_blank: true %>
+      </div>
+      <div>
+        <%= form.label :cardinality %>
+        <%= form.select :cardinality, DatasetRelationship::CARDINALITIES %>
+      </div>
+      <div>
+        <%= form.label :source_key, "Source key (this dataset's field)" %>
+        <% if @schema_columns.present? %>
+          <%= form.select :source_key, @schema_columns, include_blank: true %>
+        <% else %>
+          <%= form.text_field :source_key %>
+        <% end %>
+      </div>
+      <div>
+        <%= form.label :target_key, "Target key (related dataset's field)" %>
+        <%= form.text_field :target_key %>
+      </div>
+      <%= form.hidden_field :relationship_type, value: "foreign_key" %>
+      <%= form.submit "Add relationship" %>
+    <% end %>
+  <% end %>
+
+  <% outgoing = @dataset.dataset_relationships.includes(:related_dataset).order(:id) %>
+  <% incoming = @dataset.incoming_dataset_relationships.includes(:dataset).order(:id) %>
+  <% if outgoing.empty? && incoming.empty? %>
+    <p>No relationships defined yet.</p>
+  <% else %>
+    <table>
+      <thead>
+        <tr>
+          <th>Direction</th>
+          <th>Related dataset</th>
+          <th>Cardinality</th>
+          <th>Keys</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% outgoing.each do |relationship| %>
+          <tr>
+            <td>outgoing</td>
+            <td><%= relationship.related_dataset.name %></td>
+            <td><%= relationship.cardinality %></td>
+            <td><%= relationship.source_key %> → <%= relationship.target_key %></td>
+            <% if policy(relationship).destroy? %>
+              <td><%= button_to "Remove", dataset_dataset_relationship_path(@dataset, relationship), method: :delete %></td>
+            <% end %>
+          </tr>
+        <% end %>
+        <% incoming.each do |relationship| %>
+          <tr>
+            <td>incoming</td>
+            <td><%= relationship.dataset.name %></td>
+            <td><%= relationship.cardinality %></td>
+            <td><%= relationship.source_key %> → <%= relationship.target_key %></td>
+            <td></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% end %>
+</section>

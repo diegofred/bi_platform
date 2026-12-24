@@ -2246,3 +2246,170 @@ rule below).
 - Q-05 can key cache entries on the latest succeeded
   `DatasetMaterialization` (id/created_at) as the materialization version.
 - S-05 (Modeling UI + preview/validate) is next in §7 order.
+
+## S-05 — Modeling UI + preview/validate (2026-12-24)
+
+**What was implemented:** the analyst-facing surface of Epic 5. The dataset
+form is now the guided builder: source tables are picked from the
+organization's discovered DataTables as checkboxes (`source_table_ids`), the
+controller builds the definition from them server-side and the model still
+validates the ids against the org's own tables (the advanced
+`definition_json` path stays available to API callers and takes effect only
+when no table ids were sent). The dataset page gained the modeling sections
+S-02 deferred to this item: dimensions (add/remove with field and data-type
+selects fed from the current version's schema snapshot), metrics (add/remove
+with field/aggregation/expression), and relationships (add/remove with
+related-dataset, cardinality and key fields — the S-03 model's first UI, via
+a new nested `DatasetRelationshipsController` + policy). Two new §15
+endpoints: `POST /datasets/:id/preview` returns sample rows from the
+materialized `analytics.ds<id>` table (columns from the version snapshot —
+never `SELECT *` — validated + quoted identifiers, limit coerced and clamped
+to 1..100; safe errors for never-materialized, view-strategy and
+schema-less datasets) and `POST /datasets/:id/validate` returns schema/field
+validation results by re-running the single S-02 rule set
+(SchemaValidator/ExpressionValidator) over dimensions and metrics plus
+key/type checks for relationships. Both respond JSON (§15) and HTML (the
+show page renders the preview table / validation panel server-side — no
+JavaScript, no SPA patterns). Viewer denial is enforced server-side
+(`preview?`/`validate?` = model_data?) and the dataset page itself stays
+denied to viewers (S-01 policy unchanged).
+
+**Changed files and responsibility:**
+- `app/services/data_modeling/dataset_preview.rb` — sample-row reader over
+  the materialized table (I-03 naming/quoting conventions; safe errors).
+- `app/services/data_modeling/dataset_validator.rb` — validation report
+  composing the S-02 validators + relationship key checks (read-only).
+- `app/controllers/datasets_controller.rb` — `preview`/`validate` member
+  actions (JSON + HTML), guided `source_table_ids` handling in
+  `assign_form_attributes`, `@schema_columns`/`@source_tables` for the forms.
+- `app/controllers/dataset_relationships_controller.rb` — nested
+  create/destroy; dataset resolved through `Current.organization` (foreign
+  dataset → 404); strong params never permit organization_id/dataset_id/status.
+- `app/policies/dataset_policy.rb` — additive `preview?`/`validate?`
+  (model_data?); `app/policies/dataset_relationship_policy.rb` — new,
+  model_data?, fail-closed scope.
+- `config/routes.rb` — member `post :preview`/`post :validate`, nested
+  `resources :dataset_relationships, only: %i[create destroy]`.
+- Views: `datasets/_form.html.erb` (guided table checkboxes replace the JSON
+  textarea), `datasets/show.html.erb` + new partials `_dimensions`,
+  `_metrics`, `_relationships`, `_preview`, `_validation` (all server-rendered
+  ERB; errors surface as flash alerts, ERB-escaped).
+- `config/brakeman.ignore` — one justified entry for the preview SELECT
+  (validated + quoted identifier interpolation; cannot be parameterized;
+  same false-positive class as the recorded I-03/S-04 entries).
+- Specs: `spec/services/data_modeling/dataset_preview_spec.rb` (6),
+  `spec/services/data_modeling/dataset_validator_spec.rb` (8),
+  `spec/requests/datasets_spec.rb` additions (guided builder + preview +
+  validate: 15 new examples),
+  `spec/requests/dataset_relationships_spec.rb` (8),
+  `spec/system/dataset_modeling_spec.rb` (5).
+
+**Acceptance criteria status:**
+1. An analyst creates a dataset with dims/metrics via the UI and sees
+   validation results — system spec covers create → add dimension → add
+   metric → validate ("The dataset model is valid") and the error case
+   (hostile expression rejected, alert rendered safely, nothing persisted). ✅
+2. Preview returns sample rows from the materialized table, tenant-scoped —
+   JSON + HTML specs against a real materialized table; foreign dataset →
+   404. ✅
+3. Viewer cannot create/edit datasets — server-side denials asserted for
+   create/update (pre-existing S-01 specs, still green), the new
+   preview/validate/relationship endpoints, and the system spec proves the
+   viewer never reaches the dataset page at all. ✅
+
+**Deviations from the allowed-files list (with reasons):**
+1. `app/policies/{dataset,dataset_relationship}_policy.rb`: guardrail §3.3
+   (every endpoint authorizes via Pundit) — `preview?`/`validate?` policy
+   methods are required by the new endpoints; `DatasetRelationshipPolicy`
+   is required by the new controller. Role matrix unchanged (Analyst+).
+2. `app/services/data_modeling/{dataset_preview,dataset_validator}.rb`:
+   the preview/validate logic is a distinct seam (storage-convention quoting
+   and rule-set composition) and belongs outside the controller; both
+   services reuse S-02/S-04 building blocks only.
+3. `config/routes.rb`: wiring of the item's new endpoints/controllers (§15),
+   same convention as S-02's route addition.
+4. `config/brakeman.ignore`: one justified entry (see file note) — without
+   it the item would leave a new unignored warning, violating the
+   "brakeman green" compatibility rule; the alternative (suppressing the
+   check or weakening the query) was worse.
+- No model, migration or Gemfile changes; no new gems; no interface,
+  permission or behavior changes to previously completed items beyond the
+  declared surface (the dataset form's JSON textarea is replaced by the
+  guided builder in the UI — the controller's `definition_json` handling
+  and all S-01/S-04 request specs are unchanged and green).
+
+**Validation commands and results:**
+- Local services verified before editing: `pg_isready` → accepting;
+  `redis-cli ping` → PONG. MySQL reachable but admin access unavailable
+  (D-04 blocker, unchanged).
+- Focused: `bundle exec rspec spec/services/data_modeling/dataset_preview_spec.rb
+  spec/services/data_modeling/dataset_validator_spec.rb
+  spec/requests/datasets_spec.rb spec/requests/dataset_relationships_spec.rb
+  spec/system/dataset_modeling_spec.rb` → exit 0, 42 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, **903 examples, 0 failures**
+  (baseline before this item: 862 examples, 0 failures; +41).
+- `bundle exec rubocop` → exit 0, 195 files, no offenses.
+- `bundle exec brakeman` → exit 0 with exactly **1 pre-existing warning**
+  (the I-03 `Ingestion::SchemaManager` medium-confidence SQL warning,
+  unchanged from the recorded baseline); the item's own preview warning is
+  ignored via the justified entry above (4 ignored total, all with notes).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Dependency changes: none. Interface changes: the two new member endpoints,
+  the nested relationship endpoints, the two policy additions and the
+  `DatasetPreview`/`DatasetValidator` services only (this item's declared
+  surface). Permission changes: preview/validate/relationship endpoints are
+  Analyst+ (model_data?) — this item's scope; Viewer denied server-side.
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails db:prepare`;
+   an organization with a PostgreSQL source whose discovery produced at
+   least one DataTable with column metadata, ingested at least once (so
+   `analytics.dt<n>` has rows); sign in as an Analyst.
+2. Go to Datasets → New dataset: the form shows a "Source tables" list of
+   the org's discovered tables (name + source), not a JSON textarea. Fill
+   the name, check one table, Create → the dataset page shows the table
+   under "Source tables" and empty Dimensions/Metrics/Relationships sections.
+3. In "Dimensions", add one (name, Field = an existing column, type
+   string) → notice "Dimension added." and the row appears. Submit one with
+   a blank name → red alert with the model's message; nothing persisted.
+4. In "Metrics", add SUM over a numeric column → "Metric added." and
+   `SUM(<field>)` listed. Add one with expression `Revenue); DROP TABLE
+   metrics; --` → alert "contains unsupported characters…", no row created.
+5. In "Relationships", add a relationship to another dataset of the org
+   (keys that exist and are type-compatible) → "Relationship added." and it
+   is listed as outgoing; a relationship whose target key does not exist →
+   alert with the key name, nothing persisted.
+6. Click "Validate" → "The dataset model is valid." (or a bulleted list of
+   per-field errors when something is stale — e.g. change the dataset's
+   source tables so a dimension's field disappears, then Validate shows the
+   error).
+7. Click "Preview rows" before the dataset was ever materialized →
+   "the dataset has not been materialized yet". After a materialization
+   (save triggers `MaterializeDatasetJob`; or run it from the console),
+   Preview shows a table of up to 20 sample rows from `analytics.ds<id>`
+   with the dataset status noted; a dataset with zero rows shows the empty
+   state. `?limit=1000` is capped (JSON shows `limit: 100`).
+8. Sign in as a Viewer and open the dataset → redirected to the landing
+   page (server-side denial); direct `POST /datasets/<id>/preview` or
+   `/validate` as JSON also redirects with "You are not allowed to perform
+   this action."
+9. As org A's analyst, `POST /datasets/<org B's dataset id>/preview` → 404;
+   same for validate and for relationship create/delete with foreign ids.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access —
+  must complete before any MySQL ingestion path (I-04+ for mysql sources).
+  This run re-verified the blocker (MySQL server up; `mysql -u root` →
+  error 1698; no passwordless sudo) and the clarifying question to the
+  owner was declined, so the run skipped D-04 and took S-05 per the
+  skill's blocked-item rule.
+- Pre-existing brakeman medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table` (baseline 23aa9e3) —
+  owner follow-up as recorded since I-03.
+- Dimension/metric rows have no inline edit UI (create + remove only);
+  editing goes through the API/JSON path. Add per-row edit forms if the
+  owner wants full UI parity (R-02 will reuse the field selects).
+- Incoming relationships are listed read-only; removal is only from the
+  anchoring dataset. Symmetric removal is a small follow-up if wanted.
+- Q-01 (Query DSL + validator) is next in §7 order.

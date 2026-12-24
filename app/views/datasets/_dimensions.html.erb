@@ -1,0 +1,53 @@
+<section id="dimensions">
+  <h2>Dimensions</h2>
+
+  <% if policy(@dataset).update? %>
+    <%= form_with model: [ @dataset, Dimension.new ], local: true do |form| %>
+      <div>
+        <%= form.label :name %>
+        <%= form.text_field :name, required: true %>
+      </div>
+      <div>
+        <%= form.label :field_name, "Field" %>
+        <% if @schema_columns.present? %>
+          <%= form.select :field_name, @schema_columns, include_blank: true %>
+        <% else %>
+          <%= form.text_field :field_name %>
+        <% end %>
+      </div>
+      <div>
+        <%= form.label :data_type, "Data type" %>
+        <%= form.select :data_type, Dimension::DATA_TYPES %>
+      </div>
+      <%= form.submit "Add dimension" %>
+    <% end %>
+  <% end %>
+
+  <% dimensions = @dataset.dimensions.order(:position, :name) %>
+  <% if dimensions.empty? %>
+    <p>No dimensions defined yet.</p>
+  <% else %>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Field</th>
+          <th>Type</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% dimensions.each do |dimension| %>
+          <tr>
+            <td><%= dimension.name %></td>
+            <td><%= dimension.field_name %></td>
+            <td><%= dimension.data_type %></td>
+            <% if policy(dimension).destroy? %>
+              <td><%= button_to "Remove", dataset_dimension_path(@dataset, dimension), method: :delete %></td>
+            <% end %>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% end %>
+</section>

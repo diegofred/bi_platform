@@ -14,6 +14,12 @@ class DatasetPolicy < ApplicationPolicy
 
   def destroy? = model_data?
 
+  # S-05 — preview/validate are modeling-surface reads (sample rows and
+  # validation results), so the same Analyst+ gating applies.
+  def preview? = model_data?
+
+  def validate? = model_data?
+
   class Scope < ApplicationPolicy::Scope
     def resolve
       return scope.none if user.nil? || Current.organization.nil?
