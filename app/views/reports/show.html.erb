@@ -24,7 +24,10 @@
 <pre><%= JSON.pretty_generate(@report.query_definition) %></pre>
 
 <%# R-01 — the run surface: results table or a safe, actionable error. No
-    SQL internals ever appear (the engine's messages carry none). %>
+    SQL internals ever appear (the engine's messages carry none). R-03 —
+    table and KPI render through the chart layer (ChartDataBuilder option
+    JSON + chart_controller); types without a builder yet (R-04) keep the
+    plain R-01 table. %>
 <h2>Results</h2>
 <% if @run_error %>
   <div class="run-error" style="color:red"><%= @run_error %></div>
@@ -33,14 +36,16 @@
     <%= @result.row_count %> rows
     (<%= @result.duration_ms %> ms<%= ", truncated" if @result.truncated %>)
   </p>
-  <% if @result.rows.empty? %>
+  <% if Visualization::ChartDataBuilder.supported?(@report.visualization_type) %>
+    <%= render "reports/visualization", report: @report, result: @result %>
+  <% elsif @result.rows.empty? %>
     <p class="empty-results">The query returned no rows.</p>
   <% else %>
     <table class="report-results">
       <thead>
         <tr>
           <% @result.columns.each do |column| %>
-            <th><%= column["name"] %></th>
+            <th><%= column[:name] || column["name"] %></th>
           <% end %>
         </tr>
       </thead>

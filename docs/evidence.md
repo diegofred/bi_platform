@@ -3232,3 +3232,93 @@ buttons act in place and the preview runs live through Q-06):**
 - R-03 (ECharts table + KPI) is next in §7 order and renders on top of the
   run surface; the builder's Visualization select already carries the
   allowlist.
+
+## R-03 — ECharts integration layer: table and KPI (2026-12-24)
+
+**Implemented:** `Visualization::ChartDataBuilder` translates the normalized
+Q-04 result (ResultFormatter shape) into the option JSON the chart layer
+renders — `table` (columns + rows passthrough, title) and `kpi` (first
+numeric cell of the first row, formatted server-side per §12.1 step 7:
+plain/number/percent/date/datetime, optional `decimals`, metric-stored
+format as fallback). A Stimulus `chart_controller` renders the option JSON
+client-side (DOM for table/KPI; R-04 chart types will feed the same JSON to
+ECharts here); the server-rendered markup is the no-JavaScript fallback
+built from the same option JSON. Unsupported types (R-04's) are refused by
+the builder and keep the plain R-01 table in the report view.
+
+**Changed files:**
+- `app/services/visualization/chart_data_builder.rb` — new service: option
+  JSON generation (AC 3: no result-to-chart logic in JS).
+- `app/javascript/controllers/chart_controller.js` — new Stimulus
+  controller: renders table/KPI from the option JSON only.
+- `app/views/reports/_visualization.html.erb` — new partial: chart
+  container + option JSON (data attribute) + no-JS fallback.
+- `app/views/reports/show.html.erb` — results section routes table/KPI
+  through the chart layer; other types keep the R-01 plain table.
+- `spec/services/visualization/chart_data_builder_spec.rb` — 18 unit
+  examples (option shapes, formats, cached-result key shapes, empty).
+- `spec/system/report_visualization_spec.rb` — 5 system examples (AC 1–4 +
+  fallback regression pin).
+
+**Deviations / decisions:**
+- The option JSON travels in a `data-chart-options-value` attribute, not a
+  `<script type="application/json">` tag: `tag.script` ERB-escapes the JSON
+  (`&quot;`), which browsers do not decode inside a `<script>` raw-text
+  element, so the script-tag pattern used by R-02's builder metadata cannot
+  be JSON.parse'd client-side. The attribute is entity-decoded by the HTML
+  parser and cannot be broken out of (ERB-escaped). Recorded as a follow-up
+  for R-02's `fieldMetadata` script tag (browser-only defect; its
+  round-trip fallback works).
+- Latent R-01/R-02 view defect found and fixed in the touched section only:
+  result columns are symbol-keyed but `show.html.erb` read `column["name"]`
+  (empty `<th>` headers). The new renderer and the fallback table accept
+  both key shapes. `_form.html.erb`'s preview table has the same latent
+  issue and was left untouched (outside this item's files) — follow-up.
+- No option validation added at save: R-04 AC 3 owns visualization-option
+  validation; the builder degrades unknown formats to plain rendering.
+- No new gems (none needed); no migrations; no interface, permission or
+  dependency changes to prior items.
+
+**Validation (exact commands, exit codes, counts):**
+- `bundle exec rspec spec/services/visualization
+  spec/system/report_visualization_spec.rb` → exit 0, 24 examples, 0
+  failures.
+- `bundle exec rspec` → exit 0, 1144 examples, 0 failures (baseline
+  1116 + 28 new; no regressions).
+- `bundle exec rubocop` → exit 0, 235 files, no offenses.
+- `bundle exec brakeman` → exit 3 (1 medium-confidence pre-existing SQL
+  warning at `Ingestion::SchemaManager` — identical on the stashed baseline
+  tree; 0 new warnings from this item).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no pending migrations).
+
+**Manual-check steps (UI item):**
+1. Preconditions: local PostgreSQL + Redis running; signed in as an
+   Analyst; a dataset with a dimension and a metric exists and is
+   materialized (e.g. via the §28 flow).
+2. Open a saved table report and click `Run report`. Expected: the results
+   section shows the row count line, then a table with the dimension and
+   metric names as headers and the query rows beneath (no empty header
+   cells).
+3. Open a saved KPI report (only metrics selected) with visualization
+   options `{"title": "Total revenue", "format": "number"}` and click `Run
+   report`. Expected: a title line and a single formatted value (e.g.
+   "3,250") — not a table.
+4. Run a KPI report whose filter matches nothing. Expected: "The query
+   returned no rows." — no broken chart, no value.
+5. Run a report whose visualization type is bar/line/pie/donut/area (until
+   R-04). Expected: the plain results table still renders (previous
+   behavior preserved).
+6. With JavaScript enabled, reload a rendered table report. Expected: the
+   client-rendered table replaces the fallback markup with identical
+   content (the option JSON is the only payload the controller consumes).
+
+**Open items / follow-ups:**
+- R-04 (bar/line/pie/donut/area) extends `ChartDataBuilder` over the same
+  seam and adds the ECharts library + visualization-option validation.
+- R-02 `fieldMetadata` `<script type="application/json">` tag is
+  entity-escaped and unparseable in a browser (JSON.parse fails; the
+  no-JS round-trip path still works). Switch to a data attribute like
+  R-03's — small fix, own commit.
+- `_form.html.erb` preview table headers read `column["name"]` on
+  symbol-keyed columns (same latent defect fixed in `show.html.erb`).

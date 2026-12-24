@@ -1,0 +1,55 @@
+<%# R-03 — the chart layer seam: Visualization::ChartDataBuilder translates
+    the normalized engine result into option JSON (§12.1 step 7: title,
+    format); the chart_controller renders it client-side from that JSON
+    only. The markup below is the no-JavaScript fallback rendered from the
+    same option JSON (progressive enhancement, same pattern as the R-02
+    builder). The option JSON travels in a data attribute: the HTML parser
+    decodes it, and no query result or SQL ever reaches the client outside
+    this payload. %>
+<% metric_formats = report.dataset.metrics.active
+                       .select { |metric| metric.format.present? }
+                       .index_by(&:name).transform_values(&:format) %>
+<% options = Visualization::ChartDataBuilder.build(
+     visualization_type: report.visualization_type,
+     visualization_options: report.visualization_options,
+     result: result,
+     metric_formats: metric_formats
+   ) %>
+<div class="report-visualization"
+     data-controller="chart"
+     data-chart-options-value="<%= options.to_json %>">
+  <div data-chart-target="mount">
+    <% if options["empty"] %>
+      <p class="empty-results">The query returned no rows.</p>
+    <% elsif options["type"] == "kpi" %>
+      <div class="kpi">
+        <% if options["title"].present? %>
+          <div class="kpi-title"><%= options["title"] %></div>
+        <% end %>
+        <div class="kpi-value"><%= options["formatted_value"] %></div>
+      </div>
+    <% else %>
+      <% if options["title"].present? %>
+        <div class="chart-title"><%= options["title"] %></div>
+      <% end %>
+      <table class="report-results">
+        <thead>
+          <tr>
+            <% options["columns"].each do |column| %>
+              <th><%= column["name"] %></th>
+            <% end %>
+          </tr>
+        </thead>
+        <tbody>
+          <% options["rows"].each do |row| %>
+            <tr>
+              <% row.each do |value| %>
+                <td><%= value %></td>
+              <% end %>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    <% end %>
+  </div>
+</div>

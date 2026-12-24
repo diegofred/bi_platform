@@ -1248,7 +1248,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] Q-06 — Query API endpoints.
 - [x] R-01 — Report model, CRUD, run.
 - [x] R-02 — Report Builder UI.
-- [ ] R-03 — ECharts layer: table + KPI.
+- [x] R-03 — ECharts layer: table + KPI.
 - [ ] R-04 — Bar/line/pie/area charts.
 - [ ] R-05 — Dashboard/Widget models + layout validation.
 - [ ] R-06 — Dashboard Builder UI + read mode.
