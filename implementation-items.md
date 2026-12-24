@@ -1243,7 +1243,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] Q-01 — Query DSL + validator.
 - [x] Q-02 — Resolvers + join planning.
 - [x] Q-03 — Filter builder + parameterized SQL builder.
-- [ ] Q-04 — Executor: limits, timeout, recording.
+- [x] Q-04 — Executor: limits, timeout, recording.
 - [ ] Q-05 — Query cache + invalidation.
 - [ ] Q-06 — Query API endpoints.
 - [ ] R-01 — Report model, CRUD, run.

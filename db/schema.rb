@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_020001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_030000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -197,6 +197,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_020001) do
     t.index ["slug"], name: "index_organizations_on_slug", unique: true
   end
 
+  create_table "query_executions", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "user_id", null: false
+    t.bigint "dataset_id", null: false
+    t.bigint "report_id"
+    t.string "status", null: false
+    t.datetime "started_at", null: false
+    t.datetime "completed_at"
+    t.integer "duration_ms"
+    t.integer "rows_returned"
+    t.boolean "cache_hit", default: false, null: false
+    t.string "error_code"
+    t.jsonb "metadata", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["dataset_id"], name: "index_query_executions_on_dataset_id"
+    t.index ["organization_id"], name: "index_query_executions_on_organization_id"
+    t.index ["report_id"], name: "index_query_executions_on_report_id"
+    t.index ["started_at"], name: "index_query_executions_on_started_at"
+    t.index ["status"], name: "index_query_executions_on_status"
+    t.index ["user_id"], name: "index_query_executions_on_user_id"
+  end
+
   create_table "sessions", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.string "ip_address"
@@ -256,6 +279,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_020001) do
   add_foreign_key "memberships", "users"
   add_foreign_key "metrics", "datasets"
   add_foreign_key "metrics", "organizations"
+  add_foreign_key "query_executions", "datasets"
+  add_foreign_key "query_executions", "organizations"
+  add_foreign_key "query_executions", "users"
   add_foreign_key "sessions", "users"
   add_foreign_key "sync_jobs", "data_sources"
   add_foreign_key "sync_jobs", "organizations"
