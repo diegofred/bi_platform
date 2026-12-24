@@ -192,8 +192,21 @@ RSpec.describe Ingestion::Orchestrator do
   end
 
   describe "#invalidate_query_cache!" do
-    it "is the declared no-op hook until Q-05 exists" do
-      expect(described_class.invalidate_query_cache!(batch)).to be_nil
+    it "drops the cached results of datasets whose definitions reference the batch's table (Q-05)" do
+      organization = source.organization
+      referencing = create(:dataset, organization: organization, definition: { "source_tables" => [ data_table.id ] })
+      unrelated = create(:dataset, organization: organization)
+      [ referencing, unrelated ].each do |dataset|
+        QueryEngine::CacheManager.fetch_or_execute(
+          definition: QueryEngine::Definition.new({ "dataset" => dataset.slug }),
+          dataset: dataset, organization: organization
+        ) { { columns: [], rows: [], row_count: 0, truncated: false } }
+      end
+
+      described_class.invalidate_query_cache!(batch)
+
+      expect(QueryEngine::CacheManager.count_for_dataset(referencing)).to eq(0)
+      expect(QueryEngine::CacheManager.count_for_dataset(unrelated)).to eq(1)
     end
   end
 end

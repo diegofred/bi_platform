@@ -2794,3 +2794,106 @@ refused; view datasets are live and ungated.
   result shape and records `cache_hit` on the `QueryExecution` row.
 - A sort entry referencing a metric in a query with no metrics and no GROUP
   BY still fails safely at execution time (Q-03 follow-up, unchanged).
+
+## Q-05 — Query cache with tenant-scoped keys and invalidation (2026-12-24)
+
+**What was implemented:** `QueryEngine::CacheManager` (plan §14) — normalized
+Query Engine results cached in Redis with keys carrying organization, dataset
+id + definition version, latest successful materialization id (data version),
+membership role (permission context), a canonical-JSON SHA-256 digest of the
+normalized definition, and `max_rows` (a result-altering parameter), so two
+organizations with identically named datasets never share an entry (plan
+§19.2 case 1) and a role change can never be served a stale elevated result.
+TTL is env-configurable (`QUERY_CACHE_TTL_S`, default 300). Invalidation
+hooks: dataset definition change (Dataset model), successful materialization
+publish (DatasetBuilder), and the I-04-declared pipeline hook
+(`Ingestion::Orchestrator.invalidate_query_cache!` — now wired to drop every
+dataset whose definition references the published table). The Executor's
+definition-level path (`execute_definition`, the Q-06 entry point) is
+cache-aware: a hit skips build/execute but re-checks authorization and the
+materialization gates before serving, and records a `cache_hit=true`
+QueryExecution like any other attempt (Q-04 AC 3 invariant preserved). Redis
+failures degrade to uncached (read → miss, write/invalidation → skipped);
+nothing but ids, digests and normalized results is stored or logged.
+
+**Changed files and responsibility:**
+- `app/services/query_engine/cache_manager.rb` (new) — the cache policy:
+  key building, fetch/store, invalidation, degradation, Redis config
+  (`REDIS_URL` reuse; `QUERY_CACHE_REDIS_DB` default 1, 15 in test;
+  `QUERY_CACHE_TTL_S`; `QUERY_CACHE_ENABLED=false` opt-out).
+- `app/services/query_engine/executor.rb` — cache-aware
+  `execute_definition` + `execute_with_cache`/`serve_from_cache!` +
+  `record_cache_hit!`; `execution_metadata` now takes the dataset explicitly
+  (hit path has no built statement; metadata shape unchanged, `sql` nil on hits).
+- `app/models/dataset.rb` — definition-change invalidation (Q-05 hook).
+- `app/services/data_modeling/dataset_builder.rb` — publish invalidation (Q-05 hook).
+- `app/services/ingestion/orchestrator.rb` — the declared no-op hook wired
+  to `CacheManager.invalidate_data_table!` (the single pipeline touchpoint
+  I-04 reserved for Q-05).
+- `spec/services/query_engine/cache_manager_spec.rb` (new, 15 examples),
+  `spec/services/query_engine/executor_spec.rb` (+4 cache examples),
+  `spec/services/ingestion/orchestrator_spec.rb` (no-op assertion replaced
+  by the wired-hook assertion), `spec/support/query_cache.rb` (new — flushes
+  the test Redis DB before every example for deterministic cache assertions).
+- `Gemfile`/`Gemfile.lock` — `redis 5.4.1` added via `bundle add`.
+
+**Deviations from the contract and reasons:**
+- Files beyond the contract's listed set (`cache_manager.rb`, specs, Redis
+  config): `executor.rb`, `dataset.rb`, `dataset_builder.rb`,
+  `orchestrator.rb` and their specs. Required by the item's own contract —
+  AC 2 demands `cache_hit=true` recorded (executor integration) and AC 3
+  demands invalidation on dataset update and materialization publish
+  (I-04/S-04 hooks); I-04 explicitly reserved the orchestrator hook "so Q-05
+  can wire it without re-plumbing the pipeline". No behavior of prior items
+  altered beyond the declared cache layer: misses follow the exact Q-04
+  pipeline, hits re-check authorization + gates, and every attempt still
+  records a QueryExecution.
+- New gem `redis 5.4.1` (justification): the cache needs a direct Redis
+  client with SCAN-based prefix invalidation; Sidekiq 8 ships only
+  `redis-client` and its compat adapter lacks `scan_each`. Added via
+  `bundle add`, pinned in the lockfile.
+- Redis configuration lives env-driven inside `CacheManager` (reusing
+  `REDIS_URL`) rather than a separate initializer file; a dedicated logical
+  DB (1; 15 in tests) keeps it apart from Sidekiq's db 0.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/query_engine spec/services/ingestion/orchestrator_spec.rb
+  spec/models/dataset_spec.rb` → exit 0 (focused areas; cache 15, executor 21,
+  orchestrator 12, dataset model green).
+- `bundle exec rspec` (full suite) → exit 0, 1050 examples, 0 failures
+  (baseline 1032 + 18 new).
+- `bundle exec rubocop` → exit 0, 222 files, no offenses (spec restructured
+  to stay within the house cop limits; no cop changes).
+- `bundle exec brakeman` → exit 3 with exactly 1 warning, byte-identical to
+  the baseline commit (verified by stashing this item's changes and
+  re-running): the pre-existing medium-confidence SQL warning at
+  `app/services/ingestion/schema_manager.rb:102` (I-03). No new warnings from
+  Q-05. NOTE: prior entries recorded "exit 0" for the same baseline — the
+  ignore file (`config/brakeman.ignore`) has no entry for this warning's
+  fingerprint, so brakeman exits 3 both at baseline and now; flagged as a
+  follow-up for the owner (not fixed here: security config is outside this
+  item's allowed files).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Interface changes: `Executor.execute_definition` gains cache behavior
+  (declared by this item); `Ingestion::Orchestrator.invalidate_query_cache!`
+  changes from declared no-op to wired hook (declared by I-04). Permission
+  changes: 0. Dependency changes: `redis` only.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains the first unchecked §7 line but stays
+  blocked on local MySQL admin access (root is `auth_socket`-only, error
+  1698; no passwordless sudo; user `diego` has no MySQL account) —
+  re-verified this run and skipped with that reason per the skill's
+  blocked-item rule; must complete before any MySQL ingestion path (I-04+
+  for mysql sources).
+- Brakeman exit-code discrepancy vs. prior evidence entries (see above):
+  the I-03 warning at `schema_manager.rb:102` is not in
+  `config/brakeman.ignore`; owner may add a documented ignore entry (repo
+  convention) or fix the dynamic DDL to satisfy the check.
+- Pre-existing (not this item): `spec/services/data_modeling/expression_validator_spec.rb`
+  fails to load in isolation (`DataModeling::ExpressionValidator` shares
+  `schema_validator.rb`, Zeitwerk lazy load) while passing in the full
+  suite; verified identical on the baseline commit.
+- Q-06 (query API endpoints) is next in §7 order; it consumes
+  `Executor.execute_definition` and inherits the cache transparently.

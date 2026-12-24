@@ -53,6 +53,10 @@ module DataModeling
       )
       written = build_version!(version)
       event.update!(status: "succeeded", records_written: written, completed_at: Time.current)
+      # Q-05 — a successful publish replaced the analytics content without a
+      # definition change, so the dataset's cached results are stale: drop
+      # them (plan §14.1 invalidation on materialization publish).
+      QueryEngine::CacheManager.invalidate_dataset!(dataset)
       published_table
     rescue BuildError => e
       record_failure!(event, e)

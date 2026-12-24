@@ -288,6 +288,54 @@ RSpec.describe QueryEngine::Executor do
     end
   end
 
+  describe "query cache (Q-05)" do
+    let(:payload) { { "dimensions" => [ "name" ], "metrics" => [ "total_revenue" ] } }
+
+    it "serves the second identical query from the cache and records cache_hit (AC 2)" do
+      first = run(payload)
+      second = run(payload)
+
+      expect(first.execution.cache_hit).to be(false)
+      expect(second.execution.cache_hit).to be(true)
+      expect(second.rows).to eq(first.rows)
+      expect(second.columns).to eq(first.columns)
+      expect(second.row_count).to eq(first.row_count)
+      expect(second.truncated).to be(false)
+      expect(QueryExecution.where(cache_hit: true).count).to eq(1)
+    end
+
+    it "does not serve an entry cached for another role (no stale elevated results, AC 4)" do
+      run(payload)
+      user.memberships.find_by(organization: organization).update!(role: "viewer")
+
+      expect { run(payload) }.to raise_error(QueryEngine::ExecutionError) do |error|
+        expect(error.code).to eq(:dataset_not_authorized)
+      end
+      expect(last_execution).to be_failed
+    end
+
+    it "re-checks the materialization gates before serving a cached entry" do
+      run(payload)
+      dataset.update!(status: "stale")
+
+      expect { run(payload) }.to raise_error(QueryEngine::ExecutionError) do |error|
+        expect(error.code).to eq(:dataset_stale)
+      end
+      expect(last_execution).to be_failed
+    end
+
+    it "does not serve a cached entry after a definition change (version bump + invalidation)" do
+      run(payload)
+      dataset.update!(definition: dataset.definition.merge("refreshed" => true))
+      dataset.update!(status: "active")
+
+      second = run(payload)
+
+      expect(second.execution.cache_hit).to be(false)
+      expect(QueryEngine::CacheManager.count_for_dataset(dataset)).to eq(1)
+    end
+  end
+
   it "raises a stable error for an unknown dataset" do
     expect {
       described_class.execute_definition(definition_for("dataset" => "nope", "dimensions" => [ "name" ]),

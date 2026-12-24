@@ -119,6 +119,12 @@ class Dataset < ApplicationRecord
     def record_version_on_definition_change
       append_version!
       mark_stale_on_definition_change
+      # Q-05 — a definition change invalidates the dataset's cached query
+      # results (plan §14.1). The version bump alone already moves every
+      # cache key; the explicit delete keeps no unreachable entries alive
+      # until the TTL. Redis failures degrade to a no-op (the engine works
+      # uncached), never to a failed update.
+      QueryEngine::CacheManager.invalidate_dataset!(self)
     end
 
     # Appends the next immutable version inside the caller's transaction; a

@@ -126,11 +126,12 @@ module Ingestion
         nil
       end
 
-      # Q-05 hook — the query cache does not exist yet; this is the single
-      # place the pipeline touches for invalidation, so Q-05 can wire it
-      # without re-plumbing the pipeline.
-      def invalidate_query_cache!(_batch)
-        nil
+      # Q-05 — the declared invalidation hook, now wired: a published batch
+      # replaced the analytics content of its source table, so every dataset
+      # of the organization whose definition references that table (both
+      # materialized and view strategies) drops its cached query results.
+      def invalidate_query_cache!(batch)
+        QueryEngine::CacheManager.invalidate_data_table!(batch.data_table)
       end
 
       private

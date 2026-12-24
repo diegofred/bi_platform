@@ -39,6 +39,10 @@ module QueryEngine
     class << self
       # The full pipeline for a definition (Q-06's entry point): authorize →
       # build (the resolvers re-run the authorizer per field) → execute.
+      # Q-05 — the definition-level path is cache-aware: a hit skips the
+      # build/execute but still re-checks authorization and the
+      # materialization gates (see #execute_with_cache), and records a
+      # cache_hit QueryExecution like any other attempt.
       def execute_definition(definition, organization:, user: nil,
                              authorizer: QueryEngine::FieldAuthorizer::ALLOW_ALL, report: nil,
                              statement_timeout_ms: DEFAULT_STATEMENT_TIMEOUT_MS,
@@ -46,8 +50,13 @@ module QueryEngine
         executor = new(organization: organization, user: user, authorizer: authorizer,
                        report: report, statement_timeout_ms: statement_timeout_ms, max_rows: max_rows)
         executor.pre_authorize!(definition)
-        built = SqlBuilder.build(definition, organization: organization, authorizer: authorizer)
-        executor.call(built)
+        dataset = organization.datasets.find_by(slug: definition.dataset)
+        if dataset.nil? || !CacheManager.enabled?
+          built = SqlBuilder.build(definition, organization: organization, authorizer: authorizer)
+          return executor.call(built)
+        end
+
+        executor.execute_with_cache(definition, dataset)
       end
 
       # Executes an already-built query; the authorizer is re-checked here so
@@ -90,6 +99,31 @@ module QueryEngine
       run_and_record(built)
     ensure
       close_connection
+    end
+
+    # Q-05 — the cached definition path. On a miss the block runs the normal
+    # build → authorize → gate → execute pipeline and the normalized result
+    # is stored. On a hit the stored result is served, but authorization and
+    # the materialization gates are re-checked first, so a cached entry can
+    # never bypass the Q-04 safety invariants (a denial is recorded and
+    # raised exactly as on the live path).
+    def execute_with_cache(definition, dataset)
+      result, cache_hit = CacheManager.fetch_or_execute(
+        definition: definition, dataset: dataset, organization: organization,
+        user: user, authorizer: authorizer, max_rows: max_rows
+      ) do
+        built = SqlBuilder.build(definition, organization: organization, authorizer: authorizer)
+        call(built)
+      end
+      return serve_from_cache!(dataset, result) if cache_hit
+
+      result
+    end
+
+    def serve_from_cache!(dataset, result)
+      authorize!(dataset)
+      gate!(dataset)
+      record_cache_hit!(dataset, result)
     end
 
     def run_and_record(built)
@@ -190,6 +224,21 @@ module QueryEngine
       )
     end
 
+    # Q-05 AC 2 — a cache hit is recorded like any other attempt
+    # (cache_hit=true). No SQL ran, so the metadata carries the same
+    # server-built context minus the statement text.
+    def record_cache_hit!(dataset, result)
+      QueryExecution.create!(
+        user: user, dataset: dataset, report_id: report_id,
+        status: "succeeded", started_at: started_at, completed_at: Time.current,
+        duration_ms: duration_ms, rows_returned: result[:row_count], cache_hit: true,
+        metadata: execution_metadata(dataset: dataset)
+      ).then do |execution|
+        Result.new(columns: result[:columns], rows: result[:rows], row_count: result[:row_count],
+                   truncated: result[:truncated], duration_ms: duration_ms, execution: execution)
+      end
+    end
+
     def record_failure!(dataset, error_code, error_details: nil)
       QueryExecution.create!(
         user: user, dataset: dataset, report_id: report_id,
@@ -201,13 +250,14 @@ module QueryEngine
 
     # Server-built context only: the parameterized SQL text carries no
     # secrets (values are bound, never interpolated), and no result payloads
-    # are ever stored (plan §7.5).
-    def execution_metadata(truncated: nil, error_details: nil)
+    # are ever stored (plan §7.5). A cache hit passes the dataset explicitly
+    # (nothing was built) and carries no statement text.
+    def execution_metadata(dataset: @built&.dataset, truncated: nil, error_details: nil)
       {
         "statement_timeout_ms" => statement_timeout_ms,
         "max_rows" => max_rows,
-        "target" => @built&.dataset&.materialization_strategy,
-        "dataset_version" => @built&.dataset&.current_version,
+        "target" => dataset&.materialization_strategy,
+        "dataset_version" => dataset&.current_version,
         "sql" => @built&.sql
       }.tap do |metadata|
         metadata["truncated"] = truncated unless truncated.nil?
