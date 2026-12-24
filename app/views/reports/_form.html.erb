@@ -39,8 +39,48 @@
   <div>
     <%= form.label :visualization_type, "Visualization" %>
     <%= form.select :visualization_type, Report::VISUALIZATION_TYPES,
-                    selected: report.visualization_type %>
+                    selected: report.visualization_type,
+                    data: { report_builder_target: "visualizationSelect",
+                            action: "change->report-builder#visualizationChanged" } %>
   </div>
+
+  <%# R-04 — the visualization options the picker collects (§12.1 step 7:
+      title; legend; axis titles for the cartesian types). Only the rows the
+      currently selected type accepts are rendered, so a form round trip
+      never submits an option the type would reject (AC 3); the Stimulus
+      controller additionally hides and disables the rendered rows that do
+      not apply when the type changes client-side. %>
+  <% options = report.visualization_options %>
+  <% allowed_options = Report::VISUALIZATION_OPTIONS.fetch(report.visualization_type, %w[title]) %>
+  <fieldset>
+    <legend>Visualization options</legend>
+    <div>
+      <%= label_tag "report_visualization_options_title", "Title" %>
+      <%= text_field_tag "report[visualization_options][title]", options["title"],
+                         id: "report_visualization_options_title" %>
+    </div>
+    <% if "legend".in?(allowed_options) %>
+      <div data-option-types="bar line area pie donut">
+        <%= label_tag "report_visualization_options_legend", "Show legend" %>
+        <%= hidden_field_tag "report[visualization_options][legend]", "0", id: nil %>
+        <%= check_box_tag "report[visualization_options][legend]", "1",
+                          options["legend"] != false,
+                          id: "report_visualization_options_legend" %>
+      </div>
+    <% end %>
+    <% if "x_axis_title".in?(allowed_options) %>
+      <div data-option-types="bar line area">
+        <%= label_tag "report_visualization_options_x_axis_title", "X axis title" %>
+        <%= text_field_tag "report[visualization_options][x_axis_title]", options["x_axis_title"],
+                           id: "report_visualization_options_x_axis_title" %>
+      </div>
+      <div data-option-types="bar line area">
+        <%= label_tag "report_visualization_options_y_axis_title", "Y axis title" %>
+        <%= text_field_tag "report[visualization_options][y_axis_title]", options["y_axis_title"],
+                           id: "report_visualization_options_y_axis_title" %>
+      </div>
+    <% end %>
+  </fieldset>
 
   <%# Field metadata for the Stimulus controller: per-dataset dimensions and
       active metrics plus the §11.3 operator allowlist, single-sourced

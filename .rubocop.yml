@@ -18,8 +18,10 @@ AllCops:
 # same way, the semantic-layer validators (S-02+) assert
 # multi-part compatibility matrices (field/type/aggregation combinations),
 # and the query-engine resolvers (Q-02+) assert multi-part resolution
-# results (column/aggregation/join-plan combinations) the same way.
-# The cops stay enabled elsewhere.
+# results (column/aggregation/join-plan combinations) the same way. The
+# visualization chart-type specs (R-04+) assert multi-part ECharts option
+# payloads (axes, series, legend, tooltip) in one example for the same
+# reason. The cops stay enabled elsewhere.
 RSpec/MultipleExpectations:
   Exclude:
     - 'spec/requests/**/*'
@@ -27,6 +29,7 @@ RSpec/MultipleExpectations:
     - 'spec/services/ingestion/**/*'
     - 'spec/services/data_modeling/**/*'
     - 'spec/services/query_engine/**/*'
+    - 'spec/services/visualization/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
     - 'spec/models/**/*'
@@ -38,6 +41,7 @@ RSpec/ExampleLength:
     - 'spec/services/ingestion/**/*'
     - 'spec/services/data_modeling/**/*'
     - 'spec/services/query_engine/**/*'
+    - 'spec/services/visualization/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
     - 'spec/models/**/*'

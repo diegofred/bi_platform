@@ -3322,3 +3322,159 @@ the builder and keep the plain R-01 table in the report view.
   R-03's — small fix, own commit.
 - `_form.html.erb` preview table headers read `column["name"]` on
   symbol-keyed columns (same latent defect fixed in `show.html.erb`).
+
+---
+
+## R-04 — Bar, line, pie/donut and area charts — 2026-12-24
+
+**What was implemented:** The four remaining §12.2 chart kinds over the R-03
+seam. `Visualization::ChartDataBuilder` now translates a normalized engine
+result into a ready-made ECharts option object (payload key `"echarts"`) for
+bar, line, pie, donut and area: the category axis / slice names come from the
+first non-numeric column, bar/line/area draw one series per numeric column
+named after it (area = line series + `areaStyle`), pie/donut draw one slice
+per row from the first numeric column (donut = inner radius). The Stimulus
+chart controller hands that object to `echarts.setOption` as-is — no
+result-to-chart logic in JavaScript (R-03 AC 3 preserved). Apache ECharts
+5.6.0 is vendored as the official single-file UMD dist and pinned in the
+importmap. The builder form gains a "Visualization options" picker (title;
+show-legend; x/y axis titles for the cartesian types) whose rows render only
+for the options the selected type accepts; `Report` normalizes the form
+values (trim, blank-drop, legend boolean, decimals integer) and validates the
+options per type at save (R-04 AC 3). A result without rows, or without a
+numeric column to plot, carries no `"echarts"` key and the view keeps its
+server-rendered fallback (empty state / plain table) instead of a broken
+chart.
+
+**Changed files and responsibility:**
+- `app/services/visualization/chart_data_builder.rb` — the five chart-type
+  translations, axis/legend/series options, payload rules.
+- `app/javascript/controllers/chart_controller.js` — `renderEcharts` branch:
+  attach the canvas div, then `echarts.init(...).setOption(payload.echarts)`.
+- `config/importmap.rb` + `vendor/javascript/echarts.min.js` (gitignored,
+  downloaded once; README step 5 documents the command) — the ECharts asset.
+- `app/models/report.rb` — `VISUALIZATION_OPTIONS` per-type allowlist,
+  normalization + validation of `visualization_options` (AC 3).
+- `app/controllers/reports_controller.rb` — strong params
+  (`visualization_options: [ :title, :legend, :x_axis_title, :y_axis_title ]`)
+  and assignment.
+- `app/views/reports/_form.html.erb` — the options picker (per-type rows);
+  `app/javascript/controllers/report_builder_controller.js` — hides and
+  disables non-applicable option rows when the type changes client-side.
+- `app/views/reports/_visualization.html.erb` — the no-JS fallback now also
+  serves the chart types (raw result table; chart payloads carry no columns).
+- `app/views/reports/show.html.erb` — comment only (all types now render
+  through the chart layer; the plain table remains as the guard).
+- `.rubocop.yml` — extended the recorded `RSpec/MultipleExpectations` /
+  `RSpec/ExampleLength` exclusions to `spec/services/visualization/**/*`
+  (multi-part ECharts payload assertions, same rationale as the Q-02
+  resolver specs).
+- Specs: `spec/services/visualization/chart_data_builder_spec.rb` (chart-type
+  unit specs; the R-03-era "rejects the types R-04 will add" placeholders
+  replaced — they pinned the pre-R-04 state, same pattern as I-05),
+  `spec/models/report_spec.rb` (options normalization + validation),
+  `spec/requests/reports_spec.rb` (options save + invalid-combination
+  rejection), `spec/system/report_visualization_spec.rb` (per-type render
+  specs, no-plottable-column fallback, type-switching preservation; the
+  R-03-era "keeps the plain table for types without a builder yet" placeholder
+  replaced).
+
+**Acceptance criteria status:**
+1. Each of the four types renders from a fixture result set (system specs):
+   bar/line/area/pie/donut payloads asserted against the materialized fixture
+   (25 rows, values 10..250); plus a real-browser check (Playwright) showing
+   the bar and donut canvases drawn with title, legend and axis labels. ✅
+2. Type switching preserves the query definition; only the visualization
+   changes: system spec + real-browser check (bar → donut via the edit form;
+   definition fields identical after the R-02 builder round trip). ✅
+3. Invalid option combinations are rejected at save (validation): unknown key
+   for the type, axis titles on pie/donut, non-boolean legend, non-string
+   titles, KPI format/decimals out of range — model + request specs. ✅
+
+**Deviations from the contract and reasons:**
+1. **Files beyond the listed set** ("chart_data_builder.rb additions, picker
+   UI, specs"): `chart_controller.js` (the rendering side of the four types —
+   R-03's file, whose comment already reserved the R-04 branch),
+   `report_builder_controller.js` + `_form.html.erb` (the picker UI),
+   `config/importmap.rb` + the vendored ECharts asset (the chart library the
+   item's types render with), `README.md` (setup step for the vendored
+   asset), `.rubocop.yml` (cop exclusion extension, recorded rationale),
+   `_visualization.html.erb`/`show.html.erb` (fallback + comments).
+2. **ECharts vendored as the UMD dist instead of `bin/importmap pin`:** jspm
+   cannot serve echarts' module graph (404 on the entry; the graph spans
+   hundreds of zrender files), so the official single-file `echarts@5.6.0`
+   dist is downloaded into the gitignored `vendor/javascript/` and pinned
+   with `pin "echarts", to: "echarts.min.js"`. README documents the
+   one-command setup for fresh clones.
+3. **No new gems** (no dependency changes; ECharts is a JS asset, not a gem).
+   No interface, permission or security changes to previously completed
+   items; the R-03 builder/table/KPI behavior is unchanged (their specs pass
+   unmodified except the two placeholder examples that pinned R-04's absence).
+4. **Legend defaults to shown** (ECharts default) and is only stored when the
+   form submits it; the option rows render per type so a no-JS round trip
+   never submits an option the type would reject.
+5. **Real-browser verification (supplement, not replacement):** the system
+   specs stay rack_test (no JS driver in the stack); the canvas rendering was
+   verified once with Playwright against `bin/rails server` (bar + donut
+   screenshots), and the seeded check data was left in the development
+   database (cleanup declined this run).
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/visualization/chart_data_builder_spec.rb
+  spec/models/report_spec.rb` → exit 0, 70 examples, 0 failures.
+- `bundle exec rspec spec/requests/reports_spec.rb
+  spec/system/report_visualization_spec.rb spec/system/report_builder_spec.rb`
+  → exit 0, 47 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 1192 examples, 0 failures
+  (baseline 1144 after R-03; +48 from this item).
+- `bundle exec rubocop` → exit 0, 235 files, no offenses.
+- `bundle exec brakeman` → exit 3 with the 1 pre-existing medium-confidence
+  SQL warning at `Ingestion::SchemaManager#create_staging_table` (documented
+  since I-03; unchanged) — 0 new warnings.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no migrations in this item).
+- Real-browser check: `bin/rails server` + Playwright — signed in, ran a bar
+  report (canvas drawn, title/legend/axis rendered), switched the type to
+  donut via the edit form (definition preserved), re-ran (donut canvas with
+  inner radius). Console showed two pre-existing defects (below), verified
+  identical on the stashed baseline tree.
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: local PostgreSQL + Redis running; `bin/rails db:prepare`;
+   the ECharts asset vendored (README step 5); signed in as an Analyst; a
+   dataset with a dimension and a metric exists and is materialized.
+2. Create a report with dimension + metric, visualization "bar", options
+   Title "Sales by region", X axis title "Region". Save, open it, click
+   `Run report`. Expected (JavaScript on): the title line, then a bar chart
+   with a legend entry per metric and the category axis. Without JavaScript:
+   the same data as a plain table (fallback).
+3. Edit the report, switch Visualization to "pie" (or "donut"), save without
+   touching the fields. Expected: the query definition is unchanged (show
+   page's "Query definition" block identical) and the run renders a pie with
+   one slice per row (donut: with a hole).
+4. Edit a bar report, fill "Y axis title", then switch Visualization to
+   "pie" and save. Expected: rejection with
+   `unknown option "y_axis_title" for pie reports` (AC 3); clearing the
+   field saves.
+5. Run a report whose query selects only dimensions with visualization
+   "bar". Expected: no broken chart — the plain results table renders.
+6. Run a chart report whose filter matches nothing. Expected: "The query
+   returned no rows." — no empty canvas.
+
+**Open items / follow-ups:**
+- **Pre-existing (verified on the stashed baseline, unchanged by this item):**
+  `POST /reports/:id/run` renders `show` with 200 instead of redirecting, so
+  with Turbo Drive enabled the "Run report" button logs "Form responses must
+  redirect to another location" and does not update the page (R-01 owner;
+  native/no-JS submit works). R-02's `fieldMetadata` `<script>` tag is
+  entity-escaped and unparseable in a browser (already recorded in R-03's
+  evidence) — until fixed, the builder's client-side enhancements (including
+  R-04's option-row hiding) stay dormant and the no-JS round-trip path is the
+  working one. `_form.html.erb` preview headers read `column["name"]` on
+  symbol-keyed columns (already recorded).
+- D-04 (MySQL connector) remains the first unchecked §7 item — blocked on
+  local MySQL admin access (root is auth_socket-only; sudo needs the user's
+  password), unchanged this session.
+- Chart-value formatting (§12.1 formats on axis labels/tooltips) is not
+  wired for chart types (KPI-only today); a candidate for a follow-up item
+  if the owner wants formatted chart values.

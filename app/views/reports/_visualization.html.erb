@@ -1,11 +1,13 @@
-<%# R-03 — the chart layer seam: Visualization::ChartDataBuilder translates
-    the normalized engine result into option JSON (§12.1 step 7: title,
-    format); the chart_controller renders it client-side from that JSON
+<%# R-03/R-04 — the chart layer seam: Visualization::ChartDataBuilder
+    translates the normalized engine result into option JSON (§12.1 step 7:
+    title, format; §12.2 chart types with a ready-made ECharts option under
+    "echarts"); the chart_controller renders it client-side from that JSON
     only. The markup below is the no-JavaScript fallback rendered from the
     same option JSON (progressive enhancement, same pattern as the R-02
-    builder). The option JSON travels in a data attribute: the HTML parser
-    decodes it, and no query result or SQL ever reaches the client outside
-    this payload. %>
+    builder): the plain table for table and every chart type, the formatted
+    KPI for kpi, the empty state when there are no rows. The option JSON
+    travels in a data attribute: the HTML parser decodes it, and no query
+    result or SQL ever reaches the client outside this payload. %>
 <% metric_formats = report.dataset.metrics.active
                        .select { |metric| metric.format.present? }
                        .index_by(&:name).transform_values(&:format) %>
@@ -32,16 +34,20 @@
       <% if options["title"].present? %>
         <div class="chart-title"><%= options["title"] %></div>
       <% end %>
+      <%# The table payload carries the columns/rows; a chart payload does
+          not (it carries the ECharts option instead), so its fallback
+          renders the raw normalized result. %>
+      <% columns, rows = options["type"] == "table" ? [ options["columns"], options["rows"] ] : [ result.columns, result.rows ] %>
       <table class="report-results">
         <thead>
           <tr>
-            <% options["columns"].each do |column| %>
-              <th><%= column["name"] %></th>
+            <% columns.each do |column| %>
+              <th><%= column[:name] || column["name"] %></th>
             <% end %>
           </tr>
         </thead>
         <tbody>
-          <% options["rows"].each do |row| %>
+          <% rows.each do |row| %>
             <tr>
               <% row.each do |value| %>
                 <td><%= value %></td>

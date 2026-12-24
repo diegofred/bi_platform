@@ -136,6 +136,9 @@ class ReportsController < ApplicationController
       report.description = form["description"] if form.key?("description")
       report.dataset_id = form["dataset_id"] if form.key?("dataset_id")
       report.visualization_type = form["visualization_type"] if form["visualization_type"].present?
+      # R-04 — the visualization options the builder form collects; the
+      # model normalizes and validates them per type at save (AC 3).
+      report.visualization_options = form["visualization_options"] if form.key?("visualization_options")
       if form["builder_form"] == "1"
         report.query_definition = assembled_definition(builder_state_from_params)
       elsif form.key?("query_definition_json")
@@ -151,7 +154,8 @@ class ReportsController < ApplicationController
       params.require(:report).permit(
         :name, :description, :dataset_id, :visualization_type, :query_definition_json,
         :builder_form, :builder_limit, builder_dimensions: [], builder_metrics: [],
-        builder_filters: [ :field, :operator, :value ], builder_sorts: [ :field, :direction ]
+        builder_filters: [ :field, :operator, :value ], builder_sorts: [ :field, :direction ],
+        visualization_options: [ :title, :legend, :x_axis_title, :y_axis_title ]
       )
     end
 

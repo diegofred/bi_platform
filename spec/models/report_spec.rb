@@ -149,4 +149,87 @@ RSpec.describe Report do
       expect(execution.reload.report_id).to be_nil
     end
   end
+
+  # R-04 AC 3 — invalid option combinations are rejected at save, per the
+  # visualization type's allowlist (Report::VISUALIZATION_OPTIONS).
+  describe "#visualization_options (R-04 AC 3)" do
+    it "normalizes form values: strings trimmed, blanks dropped, legend typed" do
+      report.visualization_type = "bar"
+      report.visualization_options = {
+        "title" => "  Sales  ", "legend" => "0", "x_axis_title" => " ", "y_axis_title" => "Region"
+      }
+
+      expect(report).to be_valid
+      expect(report.visualization_options).to eq(
+        "title" => "Sales", "legend" => false, "y_axis_title" => "Region"
+      )
+    end
+
+    it "coerces numeric-string decimals for the KPI" do
+      report.visualization_type = "kpi"
+      report.visualization_options = { "format" => "number", "decimals" => "2" }
+
+      expect(report).to be_valid
+      expect(report.visualization_options["decimals"]).to eq(2)
+    end
+
+    it "accepts every documented option of each visualization type" do
+      Report::VISUALIZATION_OPTIONS.each do |type, allowed|
+        options = allowed.index_with { |key| key == "legend" ? true : (key == "decimals" ? 2 : "value") }
+        options["format"] = "number" if type == "kpi"
+
+        expect(build(:report, dataset: dataset, organization: dataset.organization,
+                              visualization_type: type, visualization_options: options)).to be_valid
+      end
+    end
+
+    it "rejects an option key the visualization type does not accept" do
+      report.visualization_type = "pie"
+      report.visualization_options = { "x_axis_title" => "Region" }
+
+      expect(report).not_to be_valid
+      expect(report.errors[:visualization_options]).to include('unknown option "x_axis_title" for pie reports')
+    end
+
+    it "rejects a legend value that is not a boolean" do
+      report.visualization_type = "bar"
+      report.visualization_options = { "legend" => "yes" }
+
+      expect(report).not_to be_valid
+      expect(report.errors[:visualization_options]).to include("legend must be true or false")
+    end
+
+    it "rejects a KPI format outside the recognized set" do
+      report.visualization_type = "kpi"
+      report.visualization_options = { "format" => "DROP TABLE" }
+
+      expect(report).not_to be_valid
+      expect(report.errors[:visualization_options]).to be_present
+    end
+
+    it "rejects KPI decimals outside 0..6 or non-numeric" do
+      report.visualization_type = "kpi"
+
+      report.visualization_options = { "decimals" => 9 }
+      expect(report).not_to be_valid
+
+      report.visualization_options = { "decimals" => "many" }
+      expect(report).not_to be_valid
+    end
+
+    it "rejects a non-string title" do
+      report.visualization_type = "table"
+      report.visualization_options = { "title" => 12_345 }
+
+      expect(report).not_to be_valid
+      expect(report.errors[:visualization_options]).to include("title must be text")
+    end
+
+    it "rejects an option hash that is not an object" do
+      report.visualization_options = "title"
+
+      expect(report).not_to be_valid
+      expect(report.errors[:visualization_options]).to include("must be an object")
+    end
+  end
 end

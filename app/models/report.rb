@@ -18,11 +18,25 @@
 # time can still fail at run time when the dataset changes — the run
 # endpoint re-validates before executing.
 class Report < ApplicationRecord
-  # The MVP visualization set (plan §12.1/§12.2): table and KPI land with
-  # R-03, bar/line/pie/donut/area with R-04; the allowlist exists from the
+  # The MVP visualization set (plan §12.1/§12.2): table and KPI landed with
+  # R-03; bar/line/pie/donut/area with R-04. The allowlist exists from the
   # start so no arbitrary string can reach the rendering layer.
   VISUALIZATION_TYPES = %w[table kpi bar line pie donut area].freeze
   STATUSES = %w[active archived].freeze
+
+  # R-04 AC 3 — the per-type visualization option allowlist: keys outside
+  # the type's set are invalid combinations and are rejected at save (the
+  # same set ChartDataBuilder reads; axis titles exist only for the
+  # cartesian types, format/decimals only for the KPI).
+  VISUALIZATION_OPTIONS = {
+    "table" => %w[title],
+    "kpi" => %w[title format decimals],
+    "bar" => %w[title legend x_axis_title y_axis_title],
+    "line" => %w[title legend x_axis_title y_axis_title],
+    "area" => %w[title legend x_axis_title y_axis_title],
+    "pie" => %w[title legend],
+    "donut" => %w[title legend]
+  }.freeze
 
   belongs_to :organization
   belongs_to :dataset
@@ -41,12 +55,14 @@ class Report < ApplicationRecord
   validates :name, presence: true
   validate :validate_dataset_organization
   validate :validate_query_definition
+  validate :validate_visualization_options
 
   before_validation do
     self.query_definition = {} if query_definition.nil?
     self.query_definition = query_definition.stringify_keys if query_definition.is_a?(Hash)
     self.visualization_options = {} if visualization_options.nil?
     self.visualization_options = visualization_options.stringify_keys if visualization_options.is_a?(Hash)
+    normalize_visualization_options
   end
 
   # §12.3 — pin the dataset version the report is built against: on create
@@ -65,6 +81,102 @@ class Report < ApplicationRecord
 
     def pin_dataset_version
       self.dataset_version = dataset.current_version
+    end
+
+    # R-04 — form values arrive as strings; the stored options are typed
+    # (legend boolean, decimals integer, titles trimmed). Blank values are
+    # dropped so an untouched form field never persists an empty option;
+    # values that cannot be normalized stay for the validation to reject.
+    def normalize_visualization_options
+      return unless visualization_options.is_a?(Hash)
+
+      self.visualization_options = visualization_options.filter_map do |key, value|
+        value = normalize_option_value(key, value)
+        [ key, value ] unless value.nil?
+      end.to_h
+    end
+
+    def normalize_option_value(key, value)
+      return normalize_legend(value) if key == "legend"
+      return normalize_decimals(value) if key == "decimals"
+
+      value.is_a?(String) ? value.strip.presence : value
+    end
+
+    def normalize_legend(value)
+      return true if value.in?([ true, "true", "1" ])
+      return false if value.in?([ false, "false", "0" ])
+
+      value
+    end
+
+    def normalize_decimals(value)
+      return value unless value.is_a?(String) && value.match?(/\A\d+\z/)
+
+      Integer(value, 10)
+    end
+
+    # R-04 AC 3 — invalid option combinations are rejected at save: keys
+    # outside the visualization type's allowlist, wrong value shapes, or
+    # axis titles on non-cartesian types.
+    def validate_visualization_options
+      unless visualization_options.is_a?(Hash)
+        return errors.add(:visualization_options, "must be an object")
+      end
+
+      allowed = VISUALIZATION_OPTIONS[visualization_type]
+      return if allowed.nil?
+
+      visualization_options.each_key do |key|
+        next if key.in?(allowed)
+
+        errors.add(:visualization_options, "unknown option \"#{key}\" for #{visualization_type} reports")
+      end
+      validate_option_titles
+      validate_option_legend
+      # format/decimals are KPI-only options; a foreign type already gets
+      # the unknown-key error above, so the value checks run only there.
+      validate_option_format if "format".in?(allowed) && visualization_options.key?("format")
+      validate_option_decimals if "decimals".in?(allowed) && visualization_options.key?("decimals")
+    end
+
+    def validate_option_titles
+      { "title" => Visualization::ChartDataBuilder::MAX_TITLE_LENGTH,
+        "x_axis_title" => Visualization::ChartDataBuilder::MAX_AXIS_TITLE_LENGTH,
+        "y_axis_title" => Visualization::ChartDataBuilder::MAX_AXIS_TITLE_LENGTH }.each do |key, maximum|
+        value = visualization_options[key]
+        next if value.nil?
+        unless value.is_a?(String)
+          errors.add(:visualization_options, "#{key.tr('_', ' ')} must be text")
+          next
+        end
+        if value.length > maximum
+          errors.add(:visualization_options, "#{key.tr('_', ' ')} is too long (maximum is #{maximum} characters)")
+        end
+      end
+    end
+
+    def validate_option_legend
+      value = visualization_options["legend"]
+      return if value.nil? || value.equal?(true) || value.equal?(false)
+
+      errors.add(:visualization_options, "legend must be true or false")
+    end
+
+    def validate_option_format
+      value = visualization_options["format"]
+      return if value.in?(Visualization::ChartDataBuilder::FORMATS)
+
+      errors.add(:visualization_options,
+                 "format must be one of: #{Visualization::ChartDataBuilder::FORMATS.join(", ")}")
+    end
+
+    def validate_option_decimals
+      value = visualization_options["decimals"]
+      maximum = Visualization::ChartDataBuilder::MAX_DECIMALS
+      return if value.is_a?(Integer) && value.between?(0, maximum)
+
+      errors.add(:visualization_options, "decimals must be an integer between 0 and #{maximum}")
     end
 
     def validate_dataset_organization

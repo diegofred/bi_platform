@@ -1,4 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
+import "echarts"
 
 // R-03 — renders a report visualization from the option JSON that
 // Visualization::ChartDataBuilder produced server-side. The controller
@@ -9,8 +10,11 @@ import { Controller } from "@hotwired/stimulus"
 // client renders, it replaces the fallback.
 //
 // Table and KPI render as DOM here. The R-04 chart types (bar, line, pie,
-// donut, area) will branch below and feed the same option JSON to ECharts —
-// no result-to-chart logic ever lives in JavaScript.
+// donut, area) carry a ready-made ECharts option object in the payload
+// ("echarts" key, built server-side by ChartDataBuilder) and are drawn by
+// handing that object to echarts.setOption — no result-to-chart logic ever
+// lives in JavaScript. A payload without an "echarts" key (no plottable
+// numeric column, or empty results) keeps the server-rendered fallback.
 export default class extends Controller {
   static targets = [ "mount" ]
   static values = { options: Object }
@@ -22,6 +26,7 @@ export default class extends Controller {
 
     if (options.type === "table") this.renderTable(options)
     else if (options.type === "kpi") this.renderKpi(options)
+    else if (options.echarts) this.renderEcharts(options)
   }
 
   renderTable(options) {
@@ -62,6 +67,27 @@ export default class extends Controller {
     kpi.appendChild(value)
 
     this.swap(kpi, null)
+  }
+
+  // R-04 — draws the server-built ECharts option object as-is. The canvas
+  // div is attached to the DOM before echarts.init reads its size (an
+  // init on a detached element measures zero width and draws nothing);
+  // the swap replaces the server-rendered table fallback with the canvas.
+  renderEcharts(options) {
+    const canvas = document.createElement("div")
+    canvas.className = "echarts-canvas"
+    canvas.style.height = "360px"
+
+    this.mountTarget.replaceChildren()
+    if (options.title) {
+      const titleElement = document.createElement("div")
+      titleElement.className = "chart-title"
+      titleElement.textContent = options.title
+      this.mountTarget.appendChild(titleElement)
+    }
+    this.mountTarget.appendChild(canvas)
+
+    window.echarts.init(canvas).setOption(options.echarts)
   }
 
   // Replaces the no-JavaScript fallback with the client-rendered

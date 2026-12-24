@@ -97,6 +97,35 @@ RSpec.describe "Reports", type: :request do
       expect { post reports_path, params: valid_params.merge(organization_id: other_org.id) }
         .to change { Report.where(organization_id: organization.id).count }.by(1)
     end
+
+    # R-04 — the visualization options travel with the report; the model
+    # normalizes and validates them per type at save (AC 3).
+    it "saves the visualization options with the report" do
+      post reports_path, params: { report: valid_params[:report].merge(
+        visualization_type: "bar",
+        visualization_options: { title: "Sales by region", legend: "1",
+                                 x_axis_title: "Region", y_axis_title: "Revenue" }
+      ) }
+
+      report = Report.order(:id).last
+      expect(report.visualization_type).to eq("bar")
+      expect(report.visualization_options).to eq(
+        "title" => "Sales by region", "legend" => true,
+        "x_axis_title" => "Region", "y_axis_title" => "Revenue"
+      )
+    end
+
+    it "rejects an invalid option combination (R-04 AC 3)" do
+      expect do
+        post reports_path, params: { report: valid_params[:report].merge(
+          visualization_type: "pie",
+          visualization_options: { x_axis_title: "Region" }
+        ) }
+      end.not_to change(Report, :count)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("unknown option")
+    end
   end
 
   describe "GET /reports/:id" do

@@ -14,13 +14,29 @@ import { Controller } from "@hotwired/stimulus"
 // on both the preview and the save path, so no client state can bypass the
 // engine's security invariants.
 export default class extends Controller {
-  static targets = [ "datasetSelect", "fieldMetadata", "fieldPicker", "filterRows", "sortRows", "previewPanel" ]
+  static targets = [ "datasetSelect", "fieldMetadata", "fieldPicker", "filterRows", "sortRows", "previewPanel", "visualizationSelect" ]
 
   connect() {
     this.metadata = JSON.parse(this.fieldMetadataTarget.textContent)
     this.filterIndex = Number(this.filterRowsTarget.dataset.filterCount || 0)
     this.sortIndex = Number(this.sortRowsTarget.dataset.sortCount || 0)
     this.currentDatasetId = this.datasetSelectTarget.value
+    // R-04 — show only the visualization option rows the selected type
+    // accepts, and disable their inputs so a hidden row is never submitted.
+    this.optionRows = Array.from(this.element.querySelectorAll("[data-option-types]"))
+    this.syncOptionRows(this.visualizationSelectTarget.value)
+  }
+
+  visualizationChanged(event) {
+    this.syncOptionRows(event.target.value)
+  }
+
+  syncOptionRows(visualizationType) {
+    for (const row of this.optionRows) {
+      const applies = row.dataset.optionTypes.split(" ").includes(visualizationType)
+      row.hidden = !applies
+      for (const input of row.querySelectorAll("input")) input.disabled = !applies
+    }
   }
 
   applyDataset(event) {

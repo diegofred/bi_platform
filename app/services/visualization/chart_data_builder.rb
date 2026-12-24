@@ -8,10 +8,18 @@ module Visualization
   # logic lives in JavaScript (R-03 AC 3).
   #
   # Table and KPI/single value land with R-03; bar/line/pie/donut/area are
-  # R-04 additions over the same seam. Unsupported types are refused loudly
-  # so a visualization type can never reach the rendering layer
-  # unimplemented; the report view falls back to the plain R-01 table for
-  # those until R-04 lands.
+  # the R-04 additions over the same seam (§12.2 — the only ECharts types
+  # in the MVP). Chart payloads carry a ready-made ECharts option object
+  # under the "echarts" key, which the controller hands to
+  # echarts.setOption as-is. The translation rules are deterministic and
+  # documented here:
+  #   - the category axis / slice names come from the first non-numeric
+  #     column (the first column when every column is numeric);
+  #   - bar/line/area draw one series per numeric column, named after it;
+  #   - pie/donut draw one slice per row from the first numeric column;
+  #   - a result without rows, or without a numeric column to plot, carries
+  #     no "echarts" key and the report view keeps its server-rendered
+  #     fallback (empty state / plain table) instead of a broken chart.
   #
   # Formats (§12.1 step 7): the KPI value is formatted server-side from the
   # report's visualization_options ("format" + "decimals"); when no format
@@ -21,7 +29,7 @@ module Visualization
   class ChartDataBuilder
     UnsupportedTypeError = Class.new(StandardError)
 
-    SUPPORTED_TYPES = %w[table kpi].freeze
+    SUPPORTED_TYPES = %w[table kpi bar line pie donut area].freeze
 
     # The recognized §12.1 formats. "number" renders thousands-delimited
     # with optional decimals, "percent" multiplies by 100 and appends %,
@@ -30,6 +38,9 @@ module Visualization
     NUMERIC_TYPES = %w[integer number].freeze
     MAX_DECIMALS = 6
     MAX_TITLE_LENGTH = 200
+    MAX_AXIS_TITLE_LENGTH = 100
+    PIE_RADIUS = "70%"
+    DONUT_RADIUS = [ "45%", "70%" ].freeze
 
     class << self
       def supported?(visualization_type)
@@ -50,6 +61,11 @@ module Visualization
         case visualization_type
         when "table" then builder.table(result)
         when "kpi" then builder.kpi(result)
+        when "bar" then builder.cartesian(result, "bar")
+        when "line" then builder.cartesian(result, "line")
+        when "area" then builder.cartesian(result, "area")
+        when "pie" then builder.pie(result, "pie")
+        when "donut" then builder.pie(result, "donut")
         end
       end
     end
@@ -59,6 +75,9 @@ module Visualization
       @decimals = parse_decimals(options["decimals"])
       @requested_format = normalized_format(options["format"])
       @metric_formats = metric_formats
+      @x_axis_title = clean_axis_title(options["x_axis_title"])
+      @y_axis_title = clean_axis_title(options["y_axis_title"])
+      @legend_shown = options["legend"] != false
     end
 
     # The table option carries the normalized columns and rows as-is (the
@@ -95,7 +114,99 @@ module Visualization
       }
     end
 
+    # R-04 — bar/line/area: one ECharts series per numeric column over a
+    # category axis built from the first non-numeric column. Area is a line
+    # series with an areaStyle fill (ECharts has no separate "area" series
+    # type). The payload omits the "echarts" key when nothing is plottable
+    # (no numeric column), so the view keeps its fallback.
+    def cartesian(result, type)
+      chart_payload(result, type) do |category_index, numeric_indexes|
+        next nil if numeric_indexes.empty?
+
+        series = numeric_indexes.map do |index|
+          series = { "name" => column_name(result.columns[index]),
+                     "type" => type == "bar" ? "bar" : "line",
+                     "data" => result.rows.map { |row| row[index] } }
+          series["areaStyle"] = {} if type == "area"
+          series
+        end
+
+        {
+          "xAxis" => axis("category", @x_axis_title).merge("data" => result.rows.map { |row| row[category_index] }),
+          "yAxis" => axis("value", @y_axis_title),
+          "series" => series,
+          "legend" => legend_option,
+          "tooltip" => { "trigger" => "axis" }
+        }
+      end
+    end
+
+    # R-04 — pie/donut: one slice per row, named after the category column
+    # and valued from the first numeric column; the donut is the same pie
+    # with an inner radius.
+    def pie(result, type)
+      chart_payload(result, type) do |category_index, numeric_indexes|
+        next nil if numeric_indexes.empty?
+
+        value_index = numeric_indexes.first
+        data = result.rows.map do |row|
+          { "name" => row[category_index].to_s, "value" => row[value_index] }
+        end
+
+        {
+          "series" => [ {
+            "type" => "pie",
+            "radius" => type == "donut" ? DONUT_RADIUS : PIE_RADIUS,
+            "data" => data
+          } ],
+          "legend" => legend_option,
+          "tooltip" => { "trigger" => "item" }
+        }
+      end
+    end
+
     private
+
+    # The shared chart-payload shape: the wrapper carries the type, title
+    # and empty flag; the yielded block builds the ECharts option object
+    # (nil when nothing is plottable, in which case the key is omitted).
+    def chart_payload(result, type)
+      payload = { "type" => type, "title" => @title, "empty" => result.rows.empty? }
+      return payload if result.rows.empty?
+
+      echarts = yield category_column_index(result), numeric_column_indexes(result)
+      payload["echarts"] = echarts if echarts
+      payload
+    end
+
+    def axis(kind, title)
+      axis = { "type" => kind }
+      axis["name"] = title if title
+      axis
+    end
+
+    def legend_option
+      { "show" => @legend_shown }
+    end
+
+    def clean_axis_title(title)
+      title.is_a?(String) ? title.first(MAX_AXIS_TITLE_LENGTH) : nil
+    end
+
+    def column_name(column)
+      column_value(column, :name).to_s
+    end
+
+    def category_column_index(result)
+      index = result.columns.index { |column| !column_value(column, :type).to_s.in?(NUMERIC_TYPES) }
+      index || 0
+    end
+
+    def numeric_column_indexes(result)
+      result.columns.each_with_index
+            .select { |column, _| column_value(column, :type).to_s.in?(NUMERIC_TYPES) }
+            .map(&:last)
+    end
 
     def clean_title(title)
       title.is_a?(String) ? title.first(MAX_TITLE_LENGTH) : nil

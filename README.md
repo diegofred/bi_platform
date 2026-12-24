@@ -39,28 +39,37 @@ services.
    bundle install
    ```
 
-5. Create and prepare the databases (uses your OS user as the PostgreSQL role):
+5. Vendor the Apache ECharts asset (R-04; `vendor/javascript` is gitignored
+   and `bin/importmap pin` cannot fetch echarts' module graph, so the
+   official single-file dist is downloaded once):
+
+   ```sh
+   curl -L -o vendor/javascript/echarts.min.js \
+     https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js
+   ```
+
+6. Create and prepare the databases (uses your OS user as the PostgreSQL role):
 
    ```sh
    bin/rails db:create db:prepare
    ```
 
-6. Start the web server:
+7. Start the web server:
 
    ```sh
    bin/rails server
    ```
 
-7. In a second terminal, start the Sidekiq worker:
+8. In a second terminal, start the Sidekiq worker:
 
    ```sh
    bundle exec sidekiq
    ```
 
-8. Verify the app: `curl localhost:3000/up` returns 200 with
+9. Verify the app: `curl localhost:3000/up` returns 200 with
    `{"status":"ok","postgresql":"ok","redis":"ok"}`.
 
-9. Smoke-test the worker (console):
+10. Smoke-test the worker (console):
 
    ```sh
    bin/rails console

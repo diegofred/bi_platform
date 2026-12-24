@@ -24,10 +24,10 @@
 <pre><%= JSON.pretty_generate(@report.query_definition) %></pre>
 
 <%# R-01 — the run surface: results table or a safe, actionable error. No
-    SQL internals ever appear (the engine's messages carry none). R-03 —
-    table and KPI render through the chart layer (ChartDataBuilder option
-    JSON + chart_controller); types without a builder yet (R-04) keep the
-    plain R-01 table. %>
+    SQL internals ever appear (the engine's messages carry none). R-03/R-04 —
+    every MVP visualization type renders through the chart layer
+    (ChartDataBuilder option JSON + chart_controller); the plain table below
+    remains as the guard for a type the builder does not support. %>
 <h2>Results</h2>
 <% if @run_error %>
   <div class="run-error" style="color:red"><%= @run_error %></div>
