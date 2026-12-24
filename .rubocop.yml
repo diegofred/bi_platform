@@ -27,6 +27,8 @@ AllCops:
 # correlation outcomes (event payloads, log shapes, propagation) the same
 # way, and the middleware specs (H-02) assert multi-part call outcomes
 # (correlation set, metrics emitted, error reported) in one example. The
+# rate-limit specs (H-03) assert multi-part slot outcomes (acquire, count,
+# release, lease TTL, fail-open) in one example for the same reason. The
 # cops stay enabled elsewhere.
 RSpec/MultipleExpectations:
   Exclude:
@@ -38,6 +40,7 @@ RSpec/MultipleExpectations:
     - 'spec/services/visualization/**/*'
     - 'spec/services/audit/**/*'
     - 'spec/services/observability/**/*'
+    - 'spec/services/rate_limits/**/*'
     - 'spec/middleware/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
@@ -53,6 +56,7 @@ RSpec/ExampleLength:
     - 'spec/services/visualization/**/*'
     - 'spec/services/audit/**/*'
     - 'spec/services/observability/**/*'
+    - 'spec/services/rate_limits/**/*'
     - 'spec/middleware/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'

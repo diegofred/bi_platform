@@ -4278,3 +4278,53 @@ local service accepts `root` over TCP 127.0.0.1:3306, verified before editing.
 - Error-tracker platform choice remains open by decision default; swapping in Sentry (self-hosted) or similar is one adapter class + `ERROR_TRACKER_ADAPTER`.
 - Sidekiq queue depth is sampled per job (cheap Redis read); a periodic sampler could be added if finer granularity is needed.
 - Next item in §7 order: H-03 — Rate limiting + payload limits.
+
+## H-03 — Rate limiting + payload limits
+
+**Implemented:** The HTTP-boundary abuse-resistance layer (plan §20.1): a rack-attack middleware layer with per-IP throttles on the auth endpoints (session/registration/password) and the query endpoints (dataset queries, report runs) answering 429 with the §15.2 stable error shape; a per-organization concurrency cap on the query endpoints backed by a Redis slot limiter with a lease TTL (fail-open on a Redis outage); per-user keying for the query-endpoint rate budget (the Q-06 hook, now counting per authenticated user instead of per IP — same limit, same 429 contract, Q-06 specs unchanged and passing); and a 413 bound on oversized upload request bodies (the query-definition 413 already existed from Q-06). All limits are uniform, env-configurable defaults — the recorded decision default for plan §25.2 #8 (no per-plan tiers in the MVP).
+
+**Changed files and responsibility:**
+- `config/initializers/rack_attack.rb` (new) — the `RateLimits` constants (uniform env-configurable defaults), the auth and query per-IP throttles, and the 429 responder (JSON error for JSON requests, minimal HTML page otherwise, `Retry-After` always set). The rack-attack railtie appends the middleware at the end of the stack (after `ActionDispatch::RemoteIp` and the session store), so `request.ip` respects trusted-proxy resolution; the cache store is Rails.cache pinned at boot, so the test environment's null store keeps the throttles inert for every other spec.
+- `app/services/rate_limits/concurrency_limiter.rb` (new) — `RateLimits::ConcurrencyLimiter`: Redis `INCR`/`EXPIRE` slot counter per organization with a lease TTL (crash-safe), negative-count clamp on release, dedicated logical Redis DB (test: 14, otherwise 2 — same pattern as the Q-05 cache manager), fail-open on Redis errors so an infrastructure outage never blocks queries.
+- `app/controllers/concerns/query_concurrency_limit.rb` (new) — the `around_action` enforcing the cap on the query actions; acquires after the tenant context is resolved (server-side org only, T-02), releases in an `ensure`, answers 429 with the stable `rate_limited` code (JSON) or a redirect+alert (HTML), and calls `skip_authorization` on the 429 path because no resource is touched.
+- `app/controllers/datasets/queries_controller.rb` — the Q-06 rate-limit hook now keys per authenticated user (IP fallback) and reads its limit/window from `RateLimits` (same env names and defaults as before); registered the concurrency around_action for `create`.
+- `app/controllers/reports_controller.rb` — registered the concurrency around_action for `run` (the other actions are plain CRUD and stay uncapped).
+- `app/controllers/data_source_uploads_controller.rb` — `UPLOAD_BODY_LIMIT_BYTES` (env-configurable, default 12 MB, above the 10 MB per-file cap) with a 413 JSON/HTML rejection before the file is read, sniffed or stored.
+- `Gemfile`/`Gemfile.lock` — `rack-attack` 6.8.0 added via `bundle add` (the item's contract lists the gem; justification: plan §20.1 rate limiting at the HTTP boundary).
+- `.rubocop.yml` — extended the existing `RSpec/MultipleExpectations`/`RSpec/ExampleLength` exclusions to `spec/services/rate_limits/**` (same multi-part-outcome rationale as the other excluded areas; cops stay enabled elsewhere).
+- Specs: `spec/requests/rate_limiting_spec.rb` (new), `spec/services/rate_limits/concurrency_limiter_spec.rb` (new), `spec/support/rate_limit_slots.rb` (new — flushes the limiter's test Redis DB before every example), `spec/requests/data_source_uploads_spec.rb` (two 413 additions).
+
+**Acceptance criteria:**
+1. AC 1 (auth throttle → 429) — `spec/requests/rate_limiting_spec.rb`: per-IP throttle over session and registration returns 429 with `error.code=rate_limited` and a positive `Retry-After`.
+2. AC 2 (query throttle + per-org concurrency cap) — rack-attack's per-IP query throttle fires 429 across both query endpoints (dataset queries + report run); the concurrency cap rejects with 429 while the org's slots are held, frees again after release, and never leaks a slot when the action raises.
+3. AC 3 (oversized upload/query payloads → 413) — upload body over the HTTP cap → 413 before any processing (HTML + JSON variants, nothing stored, no job enqueued); the query-definition 413 is proven by the unchanged Q-06 specs.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/requests/rate_limiting_spec.rb spec/services/rate_limits/concurrency_limiter_spec.rb spec/requests/data_source_uploads_spec.rb spec/requests/queries_spec.rb spec/requests/reports_spec.rb spec/requests/auth_sessions_spec.rb spec/requests/auth_registrations_spec.rb` → exit 0, 75 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 1 with 1416 examples, 28 failures — **all 28 are pre-existing environmental failures**: `Mysql2::Error::ConnectionError: Can't connect to MySQL server on '127.0.0.1:3306' (111)` in the D-04 MySQL connector specs and the D-05 MySQL job spec, because the local MySQL system service is inactive (`systemctl` shows `mysql.service inactive (dead)`, disabled) and starting it requires sudo. H-03 touches no MySQL path; baseline (last commit) was 1403 examples, so the delta is +13 = exactly this item's new examples (5 rate-limiting request specs, 6 limiter unit specs, 2 upload 413 specs). PostgreSQL and Redis were verified up before editing (`pg_isready` accepting, `redis-cli ping` → PONG).
+- `bundle exec rubocop` → exit 0, 294 files, no offenses.
+- `bundle exec brakeman --quiet --no-summary` → exit 0 with exactly the one pre-existing Medium SQL-injection warning in `app/services/ingestion/schema_manager.rb` (documented since I-03; untouched by this item; no new warnings).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no migrations in this item; schema untouched).
+- Dependency changes: `rack-attack` 6.8.0 only (declared in the item's contract and §1.4). Interface changes: the query endpoints can now answer 429 (declared by this item) and the upload endpoint 413 (declared); the Q-06 hook's keying changed from per-IP to per-user (same limit/window env names, same response contract — behavior-preserving for a single user). Permission/security changes: only the intended limits; no new authorization surface (the concurrency 429 path explicitly skips Pundit verification because no resource is accessed).
+
+**Deviations from the contract and reasons:**
+- `app/services/rate_limits/concurrency_limiter.rb` is a service file, not strictly "controller limits" — it is the backing store of the per-org concurrency cap (the concern in `app/controllers/concerns/` is the controller limit); kept separate so the limiter is unit-testable against real Redis.
+- `.rubocop.yml` exclusion extension — same pattern H-02 established; without it the multi-part slot-outcome examples would need artificial fragmentation.
+- The controllers' own Rails `rate_limit` (F-03) was kept untouched as inner defense; rack-attack is the outer layer. Both stay per the "do not weaken existing behavior" rule.
+- The rack-attack throttles key per IP (not per user): the middleware runs before the controller resolves `Current.user`, and the session is a DB-backed model — resolving the user in middleware would add a DB query to every request. The per-user budget is enforced at the controller layer where the user is known; together the layers implement the contract's "per user/IP".
+
+**Pre-existing fragility found (not fixed — outside this item's allowed files):** `QueryEngine::ExecutionError` is defined inside `app/services/query_engine/executor.rb` instead of the Zeitwerk-expected `app/services/query_engine/execution_error.rb`. In a lazy-loaded process that matches the controllers' `rescue QueryEngine::ExecutionError` clause before the executor has been loaded anywhere, the reference raises `NameError` (uninitialized constant) instead of the safe error response. Production eager-loads, so it is latent; recommend moving the class to its own file as a follow-up (one-file, no-behavior-change fix).
+
+**Manual-check steps (ops verification of the limits):**
+1. Preconditions: PostgreSQL and Redis running locally; server started (`bin/rails server`).
+2. `for i in $(seq 1 35); do curl -s -o /dev/null -w "%{http_code}\n" -X POST localhost:3000/session -d "email_address=x@y.z&password=wrong"; done` → the first 30 return 302, then 429 with `Retry-After`.
+3. Sign in as an analyst and run `curl -s -X POST localhost:3000/datasets/<id>/queries -H "Content-Type: application/json" -d '{}'` repeatedly past `QUERY_RATE_LIMIT` (default 120/min) → 429 `{"error":{"code":"rate_limited",...}}`.
+4. Set `QUERY_CONCURRENCY_LIMIT_PER_ORG=1`, restart, hold one slow query open (e.g. against a long-running analytics query), then issue a second query for the same org → 429 `rate_limited`; after the first finishes, the second succeeds.
+5. Upload a file larger than `UPLOAD_BODY_LIMIT_BYTES` (default 12 MB) to a CSV source → the response is 413 with the request-limit message and no ingestion starts.
+
+**Open items / follow-ups:**
+- Local MySQL service is down (inactive + disabled; needs sudo to start): the 28 MySQL-path failures above are environmental and pre-date this item; restore with `sudo systemctl start mysql` and re-run the suite for a fully green baseline.
+- Move `QueryEngine::ExecutionError` to `app/services/query_engine/execution_error.rb` (pre-existing Zeitwerk fragility, see above).
+- The concurrency limiter fails open during a Redis outage by design; if strict enforcement is ever required, switch `acquire` to fail-closed behind an env flag.
+- Next item in §7 order: H-04 — Security test suite (§19.2 matrix).

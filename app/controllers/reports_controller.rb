@@ -1,6 +1,12 @@
 class ReportsController < ApplicationController
+  include QueryConcurrencyLimit
   after_action :verify_authorized
   after_action :verify_policy_scoped, only: :index
+
+  # H-03 — the per-organization concurrency cap applies to the query
+  # endpoint that executes a stored definition (AC 2); the other actions
+  # are plain CRUD and stay uncapped.
+  around_action :enforce_query_concurrency, only: :run
 
   # R-02 — the visual builder stages its state through ordinary form round
   # trips (progressive enhancement: every builder button works without

@@ -12,17 +12,18 @@
 #   429 rate_limited
 # No SQL text, identifiers or credentials ever reach the response.
 class Datasets::QueriesController < ApplicationController
+  include QueryConcurrencyLimit
   after_action :verify_authorized
 
-  # Q-06 AC 4 — rate-limiting hook on the query endpoint (plan §15.2). The
-  # per-IP throttle counts in Rails.cache with env-configurable defaults; it
-  # is inert only under a non-counting cache store (the test null store).
-  # H-03 adds the full rack-attack layer with per-org concurrency caps on top
-  # of this hook.
-  QUERY_RATE_LIMIT = Integer(ENV.fetch("QUERY_RATE_LIMIT", 120))
-  QUERY_RATE_WINDOW = Integer(ENV.fetch("QUERY_RATE_WINDOW_SECONDS", 60))
-
+  # Q-06 AC 4 — rate-limiting hook on the query endpoint (plan §15.2),
+  # H-03: the budget holder is the authenticated user (falling back to the
+  # IP when unauthenticated, which cannot reach this action anyway). The
+  # limits are the uniform env-configurable defaults of RateLimits; the
+  # count lives in Rails.cache and is inert only under a non-counting
+  # cache store (the test null store). Rack-attack adds the per-IP outer
+  # throttle and QueryConcurrencyLimit the per-org concurrency cap.
   before_action :enforce_query_rate_limit, only: :create
+  around_action :enforce_query_concurrency, only: :create
 
   def create
     authorize dataset, :show?
@@ -100,9 +101,9 @@ class Datasets::QueriesController < ApplicationController
   end
 
   def enforce_query_rate_limit
-    key = "query_rate_limit:#{request.remote_ip}"
-    count = Rails.cache.increment(key, 1, expires_in: QUERY_RATE_WINDOW.seconds)
-    rate_limited if count && count > QUERY_RATE_LIMIT
+    key = "query_rate_limit:#{Current.user&.id || request.remote_ip}"
+    count = Rails.cache.increment(key, 1, expires_in: RateLimits::QUERY_WINDOW_SECONDS.seconds)
+    rate_limited if count && count > RateLimits::QUERY_PER_USER
   end
 
   def rate_limited

@@ -1256,7 +1256,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] R-08 — CSV export with injection protection.
 - [x] H-01 — Audit events.
 - [x] H-02 — Observability baseline.
-- [ ] H-03 — Rate limiting + payload limits.
+- [x] H-03 — Rate limiting + payload limits.
 - [ ] H-04 — Security test suite (§19.2 matrix).
 - [ ] H-05 — Performance baseline + indexes.
 - [ ] H-06 — Backup/restore, deploy docs, staging (BLOCKED: platform decision).

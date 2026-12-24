@@ -12,6 +12,13 @@ class DataSourceUploadsController < ApplicationController
 
   after_action :verify_authorized
 
+  # H-03 — HTTP-level payload bound for upload requests (AC 3): a request
+  # body over the cap is rejected with 413 before any parsing or storage.
+  # The cap is env-configurable and must stay above the per-file limit
+  # (CsvUploadStore::MAX_FILE_BYTES) so a legitimate file at the cap passes
+  # (multipart framing adds only a small overhead).
+  UPLOAD_BODY_LIMIT_BYTES = Integer(ENV.fetch("UPLOAD_BODY_LIMIT_BYTES", 12 * 1024 * 1024))
+
   # Accepted real content types per file adapter. The type is sniffed from
   # the bytes (Marcel, no extension hint), so an executable renamed .csv or
   # .xlsx is rejected even though its name looks right.
@@ -25,6 +32,8 @@ class DataSourceUploadsController < ApplicationController
   def create
     authorize @data_source, :upload?
 
+    return if oversized_body?
+
     file = params[:file]
     return redirect_to(data_source_path(@data_source), alert: rejection_message) unless valid_upload?(file)
 
@@ -37,6 +46,25 @@ class DataSourceUploadsController < ApplicationController
   end
 
   private
+
+    # H-03 AC 3 — the 413 happens before the file is read, sniffed or
+    # stored; the message names only the limit, never the path or content.
+    def oversized_body?
+      return false unless request.content_length.to_i > UPLOAD_BODY_LIMIT_BYTES
+
+      message = "The upload exceeds the #{UPLOAD_BODY_LIMIT_BYTES / (1024 * 1024)} MB request limit."
+      respond_to do |format|
+        format.json do
+          render json: { error: { code: "payload_too_large", message: message } },
+                 status: :payload_too_large
+        end
+        format.html do
+          flash.now[:alert] = message
+          render "data_sources/show", status: :payload_too_large
+        end
+      end
+      true
+    end
 
     def set_data_source
       # Tenant-scoped lookup: a source of another organization is 404.

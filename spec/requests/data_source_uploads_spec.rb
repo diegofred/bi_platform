@@ -87,6 +87,29 @@ RSpec.describe "CSV uploads", type: :request do
       expect(CsvUploadIngestionJob).not_to have_been_enqueued
     end
 
+    it "rejects an upload body over the HTTP limit with 413 before processing (H-03 AC 3)" do
+      stub_const("DataSourceUploadsController::UPLOAD_BODY_LIMIT_BYTES", 64)
+
+      expect do
+        post data_source_upload_path(source), params: { file: upload }
+      end.not_to have_enqueued_job(CsvUploadIngestionJob)
+
+      expect(response).to have_http_status(:payload_too_large)
+      expect(flash[:alert]).to include("request limit")
+      expect(source.reload.configuration["file_token"]).to be_nil
+      expect(CsvUploadStore.root.children).to be_empty
+    end
+
+    it "answers an oversized upload body with a JSON 413 for JSON requests (H-03 AC 3)" do
+      stub_const("DataSourceUploadsController::UPLOAD_BODY_LIMIT_BYTES", 64)
+
+      post data_source_upload_path(source), params: { file: upload }, as: :json
+
+      expect(response).to have_http_status(:payload_too_large)
+      expect(response.parsed_body.dig("error", "code")).to eq("payload_too_large")
+      expect(CsvUploadIngestionJob).not_to have_been_enqueued
+    end
+
     it "rejects a file over the row limit before processing (I-06 AC 2)" do
       stub_const("CsvUploadStore::MAX_ROWS", 1)
 
