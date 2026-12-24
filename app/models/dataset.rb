@@ -24,6 +24,13 @@ class Dataset < ApplicationRecord
   # organization from the dataset, so the cascade is a plain destroy.
   has_many :dimensions, dependent: :destroy
   has_many :metrics, dependent: :destroy
+  # S-03 — the validated join contract the dataset anchors, in either
+  # direction; a relationship is meaningless without its endpoints, so
+  # deleting a dataset removes both sides instead of failing the FKs.
+  has_many :dataset_relationships, dependent: :destroy
+  has_many :incoming_dataset_relationships, class_name: "DatasetRelationship",
+           foreign_key: :related_dataset_id, dependent: :destroy,
+           inverse_of: :related_dataset
 
   enum :materialization_strategy, MATERIALIZATION_STRATEGIES.index_by(&:itself),
        validate: true, default: "materialized_table"

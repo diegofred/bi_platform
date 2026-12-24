@@ -1237,7 +1237,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] I-10 — Sync operations UI.
 - [x] S-01 — Dataset + DatasetVersion.
 - [x] S-02 — Dimensions + metrics (controlled aggregations).
-- [ ] S-03 — Dataset relationships + validation.
+- [x] S-03 — Dataset relationships + validation.
 - [ ] S-04 — Dataset materialization + refresh.
 - [ ] S-05 — Modeling UI + preview/validate.
 - [ ] Q-01 — Query DSL + validator.

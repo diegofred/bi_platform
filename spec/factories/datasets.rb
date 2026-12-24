@@ -22,6 +22,38 @@ FactoryBot.define do
         dataset.definition = { "source_tables" => [ table.id ] }
       end
     end
+
+    # S-03 — a dataset with an arbitrary schema snapshot, so relationship
+    # specs can build key columns of any type on either endpoint.
+    trait :with_schema do
+      transient do
+        source_table_name { "connector_custom" }
+        schema_columns { [ { "name" => "id", "type" => "integer", "nullable" => false } ] }
+      end
+
+      after(:build) do |dataset, evaluator|
+        source = create(:data_source, organization: dataset.organization)
+        table = create(:data_table, data_source: source, table_name: evaluator.source_table_name,
+                                    columns_metadata: evaluator.schema_columns)
+        dataset.definition = { "source_tables" => [ table.id ] }
+      end
+    end
+  end
+
+  factory :dataset_relationship do
+    association :dataset, :with_items_schema
+    relationship_type { "foreign_key" }
+    # The default target shares the source's schema, so the default keys
+    # (id → id) validate against both snapshots.
+    cardinality { "many_to_one" }
+    source_key { "id" }
+    target_key { "id" }
+    status { "active" }
+
+    after(:build) do |relationship, _evaluator|
+      relationship.related_dataset ||=
+        create(:dataset, :with_items_schema, organization: relationship.dataset.organization)
+    end
   end
 
   factory :dataset_version do

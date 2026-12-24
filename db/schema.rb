@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -52,6 +52,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_000000) do
     t.index ["organization_id"], name: "index_data_tables_on_organization_id"
   end
 
+  create_table "dataset_relationships", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "dataset_id", null: false
+    t.bigint "related_dataset_id", null: false
+    t.string "relationship_type", default: "foreign_key", null: false
+    t.string "source_key", null: false
+    t.string "target_key", null: false
+    t.string "cardinality", null: false
+    t.string "status", default: "active", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["dataset_id", "related_dataset_id", "source_key", "target_key"], name: "index_dataset_relationships_unique_keys", unique: true
+    t.index ["dataset_id", "related_dataset_id"], name: "index_dataset_relationships_unique_active_path", unique: true, where: "((status)::text = 'active'::text)"
+    t.index ["dataset_id"], name: "index_dataset_relationships_on_dataset_id"
+    t.index ["organization_id"], name: "index_dataset_relationships_on_organization_id"
+    t.index ["related_dataset_id"], name: "index_dataset_relationships_on_related_dataset_id"
+  end
+
   create_table "dataset_versions", force: :cascade do |t|
     t.bigint "organization_id", null: false
     t.bigint "dataset_id", null: false
@@ -79,6 +97,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_000000) do
     t.integer "current_version", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["id", "organization_id"], name: "index_datasets_on_id_and_organization_id", unique: true
     t.index ["organization_id", "slug"], name: "index_datasets_on_organization_id_and_slug", unique: true
     t.index ["organization_id"], name: "index_datasets_on_organization_id"
   end
@@ -199,6 +218,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_000000) do
   add_foreign_key "data_sources", "organizations"
   add_foreign_key "data_tables", "data_sources"
   add_foreign_key "data_tables", "organizations"
+  add_foreign_key "dataset_relationships", "datasets"
+  add_foreign_key "dataset_relationships", "datasets", column: "related_dataset_id"
+  add_foreign_key "dataset_relationships", "datasets", column: ["dataset_id", "organization_id"], primary_key: ["id", "organization_id"], name: "fk_dataset_relationships_source_same_org"
+  add_foreign_key "dataset_relationships", "datasets", column: ["related_dataset_id", "organization_id"], primary_key: ["id", "organization_id"], name: "fk_dataset_relationships_target_same_org"
+  add_foreign_key "dataset_relationships", "organizations"
   add_foreign_key "dataset_versions", "datasets"
   add_foreign_key "dataset_versions", "organizations"
   add_foreign_key "dataset_versions", "users", column: "created_by_id"
