@@ -27,6 +27,20 @@ module BiPlatform
     # config/initializers/sidekiq.rb.
     config.active_job.queue_adapter = :sidekiq
 
+    # H-02 — request observability (plan §21.3): the correlation middleware
+    # runs just inside ActionDispatch::RequestId (which has already resolved
+    # the request id) and inside ActionDispatch::Executor (so the Current
+    # context it writes is reset around each request); the error reporter
+    # wraps the rest of the stack so unhandled exceptions are reported
+    # before they escape. The stack is configured before the initializers
+    # run, when the app/ constants are not autoloadable yet, so the two
+    # files are required here (the middleware classes only touch other app
+    # constants at call time).
+    require_relative "../app/middleware/correlation_id_middleware"
+    require_relative "../app/middleware/error_reporter_middleware"
+    config.middleware.insert_after ActionDispatch::RequestId, CorrelationIdMiddleware
+    config.middleware.insert_after CorrelationIdMiddleware, ErrorReporterMiddleware
+
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.

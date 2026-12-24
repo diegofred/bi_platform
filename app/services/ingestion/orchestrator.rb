@@ -50,6 +50,12 @@ module Ingestion
         IngestionReliable.assert_not_cancelled!(batch)
         BatchPublisher.new(batch).publish!
         batch.transition_to!(:succeeded)
+        # H-02 — §21.2: rows processed per ingestion, per source.
+        Observability::Metrics.record(
+          "ingestion.rows_written", value: batch.records_written.to_i,
+          labels: { organization_id: batch.organization_id, data_source_id: batch.data_source_id,
+                    data_table_id: batch.data_table_id }
+        )
         record_sync_state!(batch)
         invalidate_query_cache!(batch)
         finalize_sync!(batch)
@@ -71,6 +77,13 @@ module Ingestion
         nil
       else
         batch.update!(error_details: { "stage" => stage, "error" => message })
+        # H-02 — §21.2: ingestion failure events (the failure rate is their
+        # ratio against the rows_written/terminal outcomes per source).
+        Observability::Metrics.record(
+          "ingestion.batch_failed", value: 1,
+          labels: { organization_id: batch.organization_id, data_source_id: batch.data_source_id,
+                    stage: stage }
+        )
         BatchPublisher.new(batch).discard_staging!
         finalize_sync!(batch)
         cleanup_source_file!(batch)
@@ -122,6 +135,7 @@ module Ingestion
             sync_job.update!(error_summary: terminal_error_summary(batches))
           end
         end
+        emit_sync_metrics(sync_job)
       rescue SyncLifecycle::InvalidTransitionError
         nil
       end
@@ -135,6 +149,20 @@ module Ingestion
       end
 
       private
+
+      # H-02 — §21.2: sync duration per source, emitted once per terminal
+      # fold (the transition above raised nothing, so the sync really
+      # reached its terminal state here).
+      def emit_sync_metrics(sync_job)
+        duration_ms = if sync_job.started_at && sync_job.completed_at
+                        ((sync_job.completed_at - sync_job.started_at) * 1_000).round(2)
+        end
+        Observability::Metrics.record(
+          "ingestion.sync_duration_ms", value: duration_ms || 0.0,
+          labels: { organization_id: sync_job.organization_id,
+                    data_source_id: sync_job.data_source_id, status: sync_job.status }
+        )
+      end
 
       # Post-publish state updates (plan §9.1 step 11): the source's
       # last_synced_at and the DataTable's updated_at (the analytics table

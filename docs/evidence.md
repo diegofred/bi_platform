@@ -4222,3 +4222,59 @@ local service accepts `root` over TCP 127.0.0.1:3306, verified before editing.
   root/password; if the host MySQL admin changes, set
   `BI_MYSQL_ADMIN_USER`/`BI_MYSQL_ADMIN_PASSWORD` in the environment.
 - Next item in §7 order: H-02 — Observability baseline.
+
+---
+
+## H-02 — Observability baseline
+
+**Implemented:** Structured JSON logging with per-request/per-job correlation IDs propagated through Sidekiq, log redaction at the formatter choke point, an error-tracker adapter interface (recorded decision default: platform choice open, self-contained NullAdapter reporting into the structured log; `ERROR_TRACKER_ADAPTER` env swaps the backend), and §21.2 metrics emitted on the sync and query paths plus Sidekiq queue depth/job duration.
+
+**Changed files and responsibility:**
+- `app/services/observability/metrics.rb` (new) — single metric emitter: one ActiveSupport::Notifications event (`metric.observability`) + one structured log line per metric; never raises.
+- `app/services/observability/log_redactor.rb` (new) — key-based secret masking, URL-credential masking, explicit secret-value masking.
+- `app/services/observability/json_log_formatter.rb` (new) — one JSON line per record with severity/timestamp/message/correlation_id/tags; includes `ActiveSupport::TaggedLogging::Formatter` so Rails' tagging API keeps working; redacts every message.
+- `app/services/observability/error_tracker.rb` (new) — adapter interface + NullAdapter (redacted log report); `report` is best-effort and never masks the original error.
+- `app/middleware/correlation_id_middleware.rb` (new) — sets `Current.correlation_id` from the resolved request id (plan §21.3).
+- `app/middleware/error_reporter_middleware.rb` (new) — reports unhandled exceptions (with correlation id + path) to the tracker, then re-raises untouched (no response-behavior change for prior items).
+- `app/middleware/sidekiq/job_correlation_middleware.rb` (new) — per-job correlation id (ActiveJob payloads carry it in `args[0]`, plain Sidekiq jobs at the top level), queue-depth + job-duration metrics, unhandled job error reporting.
+- `app/models/current.rb` — added the `correlation_id` attribute.
+- `app/jobs/application_job.rb` — serialize/deserialize propagate the correlation id into spawned jobs (fresh id when enqueued outside a request).
+- `app/services/ingestion/orchestrator.rb` — emits `ingestion.rows_written`, `ingestion.batch_failed`, `ingestion.sync_duration_ms` (per source, once per terminal fold).
+- `app/services/query_engine/executor.rb` — emits `query.duration_ms`, `query.cache_hit`/`query.cache_miss`, `query.failed` (stable error code, no SQL text).
+- `config/initializers/logging.rb` (new) — installs the JSON formatter on every Rails logger broadcast target.
+- `config/initializers/error_tracker.rb` (new) — adapter selection (default NullAdapter; `ERROR_TRACKER_ADAPTER` override).
+- `config/initializers/sidekiq.rb` — registers `Sidekiq::JobCorrelationMiddleware` as server middleware (in `after_initialize`: app/ constants are not autoloadable during plain initializers).
+- `config/application.rb` — registers `CorrelationIdMiddleware` + `ErrorReporterMiddleware` in the public stack after `ActionDispatch::RequestId` (inside `ActionDispatch::Executor`, so Current resets per request). Deviation note: the middleware stack is compiled and frozen before `after_initialize`, and the app/ constants are not autoloadable during initializers, so the two files are `require_relative`d there and registration lives in application.rb rather than an initializer.
+- `.rubocop.yml` — extended the existing `RSpec/MultipleExpectations`/`RSpec/ExampleLength` exclusions to the new `spec/services/observability/**` and `spec/middleware/**` dirs (same multi-part-outcome rationale as the other excluded areas).
+- Specs: `spec/services/observability/{metrics,log_redactor,json_log_formatter,error_tracker}_spec.rb`, `spec/services/ingestion/orchestrator_metric_emission_spec.rb`, `spec/services/query_engine/executor_metric_emission_spec.rb`, `spec/middleware/{correlation_id_middleware,error_reporter_middleware}_spec.rb`, `spec/middleware/sidekiq/job_correlation_middleware_spec.rb`, `spec/requests/observability_spec.rb`, `spec/jobs/correlation_propagation_spec.rb`, `spec/support/metric_events.rb`.
+
+**Acceptance criteria:**
+1. AC 1 (request ↔ job share one correlation ID) — proven by `spec/requests/observability_spec.rb` (request id == serialized job payload correlation id; every log record of the request stamped) and `spec/jobs/correlation_propagation_spec.rb` (serialize/deserialize/fresh-id/enqueue round trip).
+2. AC 2 (seeded secrets never in logs) — `LogRedactor` spec with a seeded DataSource credential end to end, formatter redaction spec, and a request spec asserting a submitted credential value never appears in log/test.log.
+3. AC 3 (unhandled exceptions reported) — ErrorTracker adapter interface spec + request middleware and Sidekiq middleware specs (report + re-raise; success path reports nothing).
+4. AC 4 (§21.2 metrics emitted on sync and query paths) — real ingestion run (ConnectorTestDatabase fixture) emits `ingestion.rows_written`/`ingestion.sync_duration_ms`/`ingestion.batch_failed`; real executor runs emit `query.duration_ms`, `query.cache_miss`/`query.cache_hit`, `query.failed`.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/observability spec/middleware spec/requests/observability_spec.rb spec/jobs/correlation_propagation_spec.rb` → exit 0, 35 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 1403 examples, 0 failures. Baseline (last commit): 1368 examples; delta +35 = exactly this item's new examples (all pre-existing counts unchanged).
+- `bundle exec rubocop` → exit 0, 288 files, no offenses.
+- `bundle exec brakeman --quiet --no-summary` → exit 0 with exactly the one pre-existing Medium SQL-injection warning in `app/services/ingestion/schema_manager.rb` (documented since I-03; that file is untouched by this item; no new warnings).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- Local services verified before editing: `pg_isready` accepting, `redis-cli ping` → PONG.
+- `bin/rails db:migrate` → exit 0 (no migrations in this item; schema untouched).
+- Dependency changes: none (no new gems; the error tracker is the recorded adapter-interface default, no external service).
+- Interface changes: `Current` gains `correlation_id`; `ApplicationJob` serialize payloads gain a `correlation_id` key (additive, ignored by consumers); `Observability::*` are new namespaces. Permission/security changes: none (redaction and error reporting only reduce information exposure). Behavior changes to prior items: none — the error reporter re-raises everything untouched, and the full suite confirms all prior specs pass.
+
+**Manual-check steps (log inspection):**
+1. Preconditions: PostgreSQL and Redis running locally (`pg_isready`, `redis-cli ping`).
+2. Start the server (`bin/rails server`) and a worker (`bundle exec sidekiq`).
+3. `curl -i localhost:3000/up` → 200; note the `X-Request-Id` response header.
+4. `grep '"correlation_id":"<X-Request-Id>"' log/development.log` → every JSON log line of that request carries the id; each line parses as a single JSON object with `severity`, `timestamp`, `message`.
+5. In the UI, register a data source with a password credential, then run test connection against an unreachable host: the job's log lines carry the same correlation id as the triggering request, and the credential value never appears in `log/development.log` (search for the plaintext: 0 hits).
+6. Stop PostgreSQL and trigger a sync: the worker log shows an `[error_tracker]` line with the job class and correlation id, and the failure surfaced to the UI is unchanged from before this item.
+
+**Open items / follow-ups:**
+- The §21.2 metrics are emitted as notification events + log lines; a metrics backend/exporter (e.g. Prometheus) can subscribe to `metric.observability` without touching call sites.
+- Error-tracker platform choice remains open by decision default; swapping in Sentry (self-hosted) or similar is one adapter class + `ERROR_TRACKER_ADAPTER`.
+- Sidekiq queue depth is sampled per job (cheap Redis read); a periodic sampler could be added if finer granularity is needed.
+- Next item in §7 order: H-03 — Rate limiting + payload limits.

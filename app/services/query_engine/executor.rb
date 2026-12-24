@@ -115,6 +115,11 @@ module QueryEngine
         built = SqlBuilder.build(definition, organization: organization, authorizer: authorizer)
         call(built)
       end
+      # H-02 — §21.2: cache hit ratio is the hit/miss event ratio per dataset.
+      Observability::Metrics.record(
+        cache_hit ? "query.cache_hit" : "query.cache_miss", value: 1,
+        labels: { organization_id: organization.id, dataset_id: dataset.id }
+      )
       return serve_from_cache!(dataset, result) if cache_hit
 
       result
@@ -132,6 +137,11 @@ module QueryEngine
       truncated = formatted[:row_count] > max_rows
       rows = truncated ? formatted[:rows].first(max_rows) : formatted[:rows]
       execution = record_success!(built.dataset, rows.size, truncated)
+      # H-02 — §21.2: query execution time per dataset.
+      Observability::Metrics.record(
+        "query.duration_ms", value: duration_ms,
+        labels: { organization_id: organization.id, dataset_id: built.dataset.id, status: "succeeded" }
+      )
 
       Result.new(columns: formatted[:columns], rows: rows, row_count: rows.size,
                  truncated: truncated, duration_ms: duration_ms, execution: execution)
@@ -240,6 +250,12 @@ module QueryEngine
     end
 
     def record_failure!(dataset, error_code, error_details: nil)
+      # H-02 — §21.2: failed/cancelled query events, with the stable error
+      # code (no SQL text, no database internals — plan §11.4).
+      Observability::Metrics.record(
+        "query.failed", value: 1,
+        labels: { organization_id: organization.id, dataset_id: dataset&.id, code: error_code.to_s }
+      )
       QueryExecution.create!(
         user: user, dataset: dataset, report_id: report_id,
         status: "failed", started_at: started_at, completed_at: Time.current,
