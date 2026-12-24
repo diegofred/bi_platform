@@ -78,14 +78,9 @@ class Reports::ExportsController < ApplicationController
       "#{report.name.parameterize.presence || "report"}-#{report.id}.csv"
     end
 
-    # H-01 hook — the audit trail for exports (plan §21.1) is recorded here
-    # until Audit::Recorder lands with H-01: one structured line carrying
-    # ids and the row count only — never query results, SQL or credentials.
+    # H-01 — the audit trail for exports (plan §21.1): ids and the row count
+    # only — never query results, SQL or credentials.
     def record_export_audit(row_count, source)
-      Rails.logger.info(
-        "[audit] action=report_export organization_id=#{Current.organization.id} " \
-        "user_id=#{Current.user.id} report_id=#{report.id} source=#{source} " \
-        "row_count=#{row_count || "unknown"}"
-      )
+      record_audit("report.exported", report, row_count: row_count, source: source)
     end
 end

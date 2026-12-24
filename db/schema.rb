@@ -10,9 +10,23 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "audit_events", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "user_id"
+    t.string "action", null: false
+    t.string "resource_type"
+    t.bigint "resource_id"
+    t.jsonb "metadata", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.index ["organization_id", "created_at"], name: "index_audit_events_on_organization_id_and_created_at"
+    t.index ["organization_id"], name: "index_audit_events_on_organization_id"
+    t.index ["resource_type", "resource_id"], name: "index_audit_events_on_resource"
+    t.index ["user_id"], name: "index_audit_events_on_user_id"
+  end
 
   create_table "dashboard_widgets", force: :cascade do |t|
     t.bigint "organization_id", null: false
@@ -312,6 +326,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_110000) do
     t.index ["email_address"], name: "index_users_on_email_address", unique: true
   end
 
+  add_foreign_key "audit_events", "organizations"
+  add_foreign_key "audit_events", "users"
   add_foreign_key "dashboard_widgets", "dashboards"
   add_foreign_key "dashboard_widgets", "dashboards", column: ["dashboard_id", "organization_id"], primary_key: ["id", "organization_id"], name: "fk_dashboard_widgets_dashboard_same_org"
   add_foreign_key "dashboard_widgets", "reports", column: ["report_id", "organization_id"], primary_key: ["id", "organization_id"], name: "fk_dashboard_widgets_report_same_org"

@@ -170,16 +170,17 @@ RSpec.describe "Report CSV export", type: :request do
       expect(flash[:alert]).not_to include("SELECT")
     end
 
-    it "records the export in the audit hook (H-01 hook)" do
-      logged = []
-      allow(Rails.logger).to receive(:info) { |message| logged << message.to_s }
+    it "records the export in the audit trail (H-01)" do
+      expect do
+        post export_report_path(report)
+      end.to change(AuditEvent, :count).by(1)
 
-      post export_report_path(report)
-
-      line = logged.find { |entry| entry.include?("action=report_export") }
-      expect(line).to include("report_id=#{report.id}")
-      expect(line).to include("user_id=#{analyst.id}")
-      expect(line).to include("row_count=25")
+      event = AuditEvent.order(:id).last
+      expect(event).to have_attributes(
+        organization: organization, user: analyst, action: "report.exported",
+        resource_type: "Report", resource_id: report.id
+      )
+      expect(event.metadata).to include("row_count" => 25, "source" => "inline")
     end
   end
 end

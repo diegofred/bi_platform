@@ -65,6 +65,7 @@ class DatasetsController < ApplicationController
 
     if assign_form_attributes(@dataset) && @dataset.save
       enqueue_materialization(@dataset, on_create: true)
+      record_audit("dataset.created", @dataset, name: @dataset.name, materialization_strategy: @dataset.materialization_strategy)
       redirect_to dataset_path(@dataset),
                   notice: "Dataset \"#{@dataset.name}\" created."
     else
@@ -84,6 +85,7 @@ class DatasetsController < ApplicationController
 
     if assign_form_attributes(@dataset) && @dataset.save
       enqueue_materialization(@dataset, on_create: false)
+      record_audit("dataset.updated", @dataset, name: @dataset.name, materialization_strategy: @dataset.materialization_strategy)
       redirect_to dataset_path(@dataset), notice: "Dataset updated."
     else
       @source_tables = organization_tables
@@ -94,6 +96,7 @@ class DatasetsController < ApplicationController
   def destroy
     authorize dataset
     @dataset.destroy!
+    record_audit("dataset.deleted", @dataset, name: @dataset.name)
     redirect_to datasets_path, notice: "Dataset \"#{@dataset.name}\" deleted."
   end
 

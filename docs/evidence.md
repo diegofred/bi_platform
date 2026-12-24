@@ -4030,3 +4030,106 @@ both paths. An empty result exports a header-only CSV (the empty state).
   significantly, switch to streaming (`response.stream` or X-Accel-Redirect).
 - H-03 may want a throttle on the export endpoint (it executes a query per
   POST, like `run`).
+
+## H-01 — Audit events (2026-12-24)
+
+**What was implemented:** the audit trail of plan §7.5/§21.1. `AuditEvent`
+(organization-scoped, optional user, action, resource_type/resource_id,
+sanitized JSONB metadata) is written exclusively through `Audit::Recorder`,
+which is best-effort (a failed write is logged and swallowed — it never
+breaks the primary action, AC 3) and sanitizes metadata before persistence:
+secret-looking keys are dropped, only JSON-safe scalars and arrays of
+scalars survive, long strings are truncated to 500 chars (AC 2). Hooks
+record creation/update/deletion of data sources (with credential changes as
+their own `data_source.credentials_changed` event), datasets, metrics,
+permission/membership changes (role changes carry `previous_role`),
+dashboards (create/update incl. builder operations/duplicate/delete) and
+report exports (inline, background and ready-file paths), replacing the two
+interim `[audit]` log-line hooks R-08 left for exactly this item. Every
+hook fires only after the primary action succeeded, and org/user come from
+the server-side `Current` context only (T-02 rule).
+
+**Changed files and responsibility:**
+- `db/migrate/20261225010000_create_audit_events.rb` — audit_events table
+  (organization FK, nullable user FK, action, resource columns, metadata
+  JSONB, created_at; indexes on (organization_id, created_at) and
+  (resource_type, resource_id)).
+- `app/models/audit_event.rb` — the trail model (action presence, optional
+  user, `.recent` scope).
+- `app/services/audit/recorder.rb` — the single write path: best-effort
+  delivery + metadata sanitization.
+- `app/controllers/application_controller.rb` — `record_audit` private
+  helper (org/user from Current only).
+- `app/controllers/data_sources_controller.rb` — created/updated/
+  credentials_changed/deleted events.
+- `app/controllers/datasets_controller.rb` — created/updated/deleted.
+- `app/controllers/metrics_controller.rb` — created/updated/deleted.
+- `app/controllers/memberships_controller.rb` — created/role_changed
+  (previous_role)/deleted.
+- `app/controllers/dashboards_controller.rb` — created/updated (regular +
+  builder operations)/duplicated/deleted.
+- `app/controllers/reports/exports_controller.rb`,
+  `app/jobs/export_report_job.rb` — `report.exported` events via the
+  Recorder (replacing the R-08 interim log hooks).
+- `spec/models/audit_event_spec.rb`, `spec/services/audit/recorder_spec.rb`,
+  `spec/requests/audit_events_spec.rb`, `spec/factories/audit_events.rb` —
+  new specs; `spec/requests/report_exports_spec.rb`,
+  `spec/jobs/export_report_job_spec.rb` — the two former log-hook examples
+  now assert AuditEvent rows.
+- `.rubocop.yml` — extended the documented spec-directory exclusions of
+  `RSpec/MultipleExpectations`/`RSpec/ExampleLength` to
+  `spec/services/audit/**/*` (the recorder specs assert multi-part
+  sanitized-metadata matrices, the same rationale already recorded for the
+  other service-spec dirs).
+
+**Deviations from the contract and reasons:**
+1. `.rubocop.yml` and `app/controllers/application_controller.rb` are beyond
+   the item's literal file list: the exclusion extension follows the D-05
+   precedent (recorded there), and the ApplicationController helper is the
+   "hooks in controllers" part of the item's own responsibility.
+2. The T-04 request-level isolation harness is not applied to AuditEvent:
+   the resource is write-only (no index/show/update/destroy routes exist),
+   so the harness's verbs have no surface; isolation is enforced by the
+   Recorder (organization always from the server-side context) and asserted
+   in the recorder spec.
+3. `user_id` is nullable (the plan's §7.5 table does not fix nullability):
+   every H-01 flow carries the signed-in user, but background/system events
+   may legitimately have none; the Recorder tolerates it.
+4. The db:rollback/re-migrate round-trip was not run this session (the
+   command was declined); the forward migration ran cleanly and
+   `db/schema.rb` matches it (verified via table_exists?).
+
+**Validation commands and results:**
+- `bundle exec rspec spec/models/audit_event_spec.rb
+  spec/services/audit/recorder_spec.rb spec/requests/audit_events_spec.rb
+  spec/requests/report_exports_spec.rb spec/jobs/export_report_job_spec.rb`
+  → exit 0, 38 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 1341 examples, 0 failures.
+  Baseline measured this session with `rspec --dry-run` on the previous
+  commit: 1322 examples (the 1315 recorded after R-08 was stale); delta
+  +19 = exactly this item's new examples.
+- `bundle exec rubocop` → exit 0, 264 files, no offenses (no cop disabled;
+  one documented exclusion extended as recorded above).
+- `bundle exec brakeman --quiet --no-summary` → exit 3 with exactly one
+  Medium SQL-injection warning in `app/services/ingestion/schema_manager.rb`
+  — pre-existing (documented since I-03); that file is untouched by this
+  item and no new warnings appeared.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0; rollback round-trip declined (see
+  deviation 4).
+- Local services verified before editing: `pg_isready` accepting,
+  `redis-cli ping` → PONG.
+- Dependency changes: none (no new gems).
+- Interface changes: none outside the item's declared surface (new
+  AuditEvent model + Recorder; no existing interface altered). Permission
+  changes: none.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains the first unchecked §7 item — blocked on
+  local MySQL admin access (root is auth_socket-only; sudo needs the
+  user's password; the owner question was declined again this run). Must
+  complete before any MySQL ingestion path (I-04+ for mysql sources).
+- H-04 can extend the audit assertions into the adversarial suite (e.g.
+  forged-organization requests write no events for the wrong org).
+- A future UI for the trail (org-admin audit log page) is not part of the
+  MVP plan; the data model is ready for it.

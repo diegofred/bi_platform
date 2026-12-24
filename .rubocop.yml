@@ -21,7 +21,9 @@ AllCops:
 # results (column/aggregation/join-plan combinations) the same way. The
 # visualization chart-type specs (R-04+) assert multi-part ECharts option
 # payloads (axes, series, legend, tooltip) in one example for the same
-# reason. The cops stay enabled elsewhere.
+# reason, and the audit recorder specs (H-01) assert multi-part sanitized
+# metadata matrices (secret keys, value shapes, truncation) the same way.
+# The cops stay enabled elsewhere.
 RSpec/MultipleExpectations:
   Exclude:
     - 'spec/requests/**/*'
@@ -30,6 +32,7 @@ RSpec/MultipleExpectations:
     - 'spec/services/data_modeling/**/*'
     - 'spec/services/query_engine/**/*'
     - 'spec/services/visualization/**/*'
+    - 'spec/services/audit/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
     - 'spec/models/**/*'
@@ -42,6 +45,7 @@ RSpec/ExampleLength:
     - 'spec/services/data_modeling/**/*'
     - 'spec/services/query_engine/**/*'
     - 'spec/services/visualization/**/*'
+    - 'spec/services/audit/**/*'
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
     - 'spec/models/**/*'

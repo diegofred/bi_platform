@@ -124,14 +124,14 @@ RSpec.describe ExportReportJob, type: :job do
     expect(ExportReportJob::EXPORTS_DIR.glob("*.partial")).to be_empty
   end
 
-  it "records the export in the audit hook (H-01 hook)" do
-    logged = []
-    allow(Rails.logger).to receive(:info) { |message| logged << message.to_s }
+  it "records the export in the audit trail (H-01)" do
+    expect { perform }.to change(AuditEvent, :count).by(1)
 
-    perform
-
-    line = logged.find { |entry| entry.include?("action=report_export") }
-    expect(line).to include("report_id=#{report.id}")
-    expect(line).to include("row_count=25")
+    event = AuditEvent.order(:id).last
+    expect(event).to have_attributes(
+      organization: organization, user: user, action: "report.exported",
+      resource_type: "Report", resource_id: report.id
+    )
+    expect(event.metadata).to include("row_count" => 25, "source" => "background")
   end
 end

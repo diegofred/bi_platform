@@ -54,6 +54,7 @@ class DashboardsController < ApplicationController
     @reports = organization_reports
 
     if assign_form_attributes(@dashboard) && save_with_derived_layout(@dashboard)
+      record_audit("dashboard.created", @dashboard, name: @dashboard.name, visibility: @dashboard.visibility)
       redirect_to dashboard_path(@dashboard),
                   notice: "Dashboard \"#{@dashboard.name}\" created."
     else
@@ -74,6 +75,7 @@ class DashboardsController < ApplicationController
     return apply_builder_operation if builder_operation?
 
     if assign_form_attributes(@dashboard) && save_with_derived_layout(@dashboard)
+      record_audit("dashboard.updated", @dashboard, name: @dashboard.name, visibility: @dashboard.visibility)
       redirect_to dashboard_path(@dashboard), notice: "Dashboard updated."
     else
       render :edit, status: :unprocessable_entity
@@ -83,6 +85,7 @@ class DashboardsController < ApplicationController
   def destroy
     authorize dashboard
     @dashboard.destroy!
+    record_audit("dashboard.deleted", @dashboard, name: @dashboard.name)
     redirect_to dashboards_path, notice: "Dashboard \"#{@dashboard.name}\" deleted."
   end
 
@@ -92,6 +95,7 @@ class DashboardsController < ApplicationController
   def duplicate
     authorize dashboard
     copy = dashboard.duplicate(created_by: Current.user)
+    record_audit("dashboard.duplicated", copy, name: copy.name, source_dashboard_id: dashboard.id)
     redirect_to dashboard_path(copy),
                 notice: "Dashboard \"#{copy.name}\" created."
   end
@@ -148,6 +152,7 @@ class DashboardsController < ApplicationController
       # the layout's stable error.
       return render :edit, status: :unprocessable_entity unless save_derived_layout(@dashboard)
 
+      record_audit("dashboard.updated", @dashboard, name: @dashboard.name, builder_operation: builder_operation)
       redirect_to edit_dashboard_path(@dashboard)
     end
 

@@ -33,6 +33,7 @@ class DataSourcesController < ApplicationController
     @data_source = Current.organization.data_sources.new
 
     if assign_form_attributes(@data_source) && @data_source.save
+      record_audit("data_source.created", @data_source, name: @data_source.name, adapter_type: @data_source.adapter_type)
       redirect_to data_source_path(@data_source),
                   notice: "Data source \"#{@data_source.name}\" created."
     else
@@ -48,6 +49,11 @@ class DataSourcesController < ApplicationController
     authorize @data_source
 
     if assign_form_attributes(@data_source) && @data_source.save
+      # Credential changes are audited as their own event (plan §21.1) — the
+      # flag only, never the secret. A blank credentials field keeps the
+      # stored secret (D-01 write-only rule) and is not a change.
+      record_audit("data_source.credentials_changed", @data_source, name: @data_source.name) if @data_source.saved_change_to_credentials_ciphertext?
+      record_audit("data_source.updated", @data_source, name: @data_source.name, adapter_type: @data_source.adapter_type)
       redirect_to data_source_path(@data_source), notice: "Data source updated."
     else
       render :edit, status: :unprocessable_entity
@@ -57,6 +63,7 @@ class DataSourcesController < ApplicationController
   def destroy
     authorize @data_source
     @data_source.destroy!
+    record_audit("data_source.deleted", @data_source, name: @data_source.name)
     redirect_to data_sources_path, notice: "Data source \"#{@data_source.name}\" deleted."
   end
 

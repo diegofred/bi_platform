@@ -75,13 +75,13 @@ class ExportReportJob < ApplicationJob
       @partial_path&.delete if @partial_path&.exist?
     end
 
-    # H-01 hook — the audit event for exports (plan §21.1) is recorded here
-    # until Audit::Recorder lands with H-01: ids and the row count only,
-    # never query results, SQL or credentials.
+    # H-01 — the audit event for exports (plan §21.1): ids and the row count
+    # only, never query results, SQL or credentials.
     def record_export_audit(report, user, row_count)
-      Rails.logger.info(
-        "[audit] action=report_export organization_id=#{report.organization_id} " \
-        "user_id=#{user.id} report_id=#{report.id} source=background row_count=#{row_count}"
+      Audit::Recorder.record(
+        organization: report.organization, user: user,
+        action: "report.exported", resource: report,
+        metadata: { row_count: row_count, source: "background" }
       )
     end
 end

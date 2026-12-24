@@ -21,6 +21,7 @@ class MetricsController < ApplicationController
     @metric = dataset.metrics.new(metric_params)
 
     if @metric.save
+      record_audit("metric.created", @metric, name: @metric.name, aggregation: @metric.aggregation, dataset_id: dataset.id)
       respond_to do |format|
         format.html { redirect_to dataset_path(dataset, anchor: "metrics"), notice: "Metric added." }
         format.json { render json: @metric, status: :created }
@@ -37,6 +38,7 @@ class MetricsController < ApplicationController
     authorize metric
 
     if metric.update(metric_params)
+      record_audit("metric.updated", metric, name: metric.name, aggregation: metric.aggregation, dataset_id: dataset.id)
       respond_to do |format|
         format.html { redirect_to dataset_path(dataset, anchor: "metrics"), notice: "Metric updated." }
         format.json { render json: metric }
@@ -52,6 +54,7 @@ class MetricsController < ApplicationController
   def destroy
     authorize metric
     metric.destroy!
+    record_audit("metric.deleted", metric, name: metric.name, dataset_id: dataset.id)
     redirect_to dataset_path(dataset, anchor: "metrics"), notice: "Metric removed."
   end
 

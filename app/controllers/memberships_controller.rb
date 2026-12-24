@@ -25,6 +25,8 @@ class MembershipsController < ApplicationController
     )
 
     if membership.save
+      record_audit("membership.created", membership, role: membership.role, member_user_id: user.id,
+                                                    invited: invited)
       redirect_to memberships_path, notice: "Member \"#{user.email_address}\" added."
     else
       redirect_to memberships_path, alert: membership.errors.full_messages.to_sentence
@@ -38,6 +40,9 @@ class MembershipsController < ApplicationController
     authorize @membership, :change_to_owner? if membership_params[:role] == "owner"
 
     if @membership.update(role: membership_params[:role])
+      record_audit("membership.role_changed", @membership, role: @membership.role,
+                                                           previous_role: @membership.role_before_last_save,
+                                                           member_user_id: @membership.user_id)
       redirect_to memberships_path, notice: "Role updated to \"#{@membership.role}\"."
     else
       redirect_to memberships_path, alert: @membership.errors.full_messages.to_sentence
@@ -47,6 +52,7 @@ class MembershipsController < ApplicationController
   def destroy
     authorize @membership
     @membership.destroy!
+    record_audit("membership.deleted", @membership, role: @membership.role, member_user_id: @membership.user_id)
     redirect_to memberships_path, notice: "Member removed."
   end
 

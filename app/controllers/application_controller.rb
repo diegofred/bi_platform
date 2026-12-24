@@ -24,4 +24,16 @@ class ApplicationController < ActionController::Base
       redirect_back fallback_location: root_path, alert: message
     end
   end
+
+  private
+
+    # H-01 — the single audit entry point for controller flows: organization
+    # and user come from the server-side Current context only, never from
+    # client input. Recording is best-effort (Audit::Recorder never raises).
+    def record_audit(action, resource, metadata = {})
+      Audit::Recorder.record(
+        organization: Current.organization, user: Current.user,
+        action: action, resource: resource, metadata: metadata
+      )
+    end
 end
