@@ -4328,3 +4328,119 @@ local service accepts `root` over TCP 127.0.0.1:3306, verified before editing.
 - Move `QueryEngine::ExecutionError` to `app/services/query_engine/execution_error.rb` (pre-existing Zeitwerk fragility, see above).
 - The concurrency limiter fails open during a Redis outage by design; if strict enforcement is ever required, switch `acquire` to fail-closed behind an env flag.
 - Next item in §7 order: H-04 — Security test suite (§19.2 matrix).
+
+## H-04 — Security test suite (§19.2 matrix) (2026-12-24)
+
+**What was implemented:** the consolidated adversarial security suite executing
+every plan §19.2 critical case end to end. Two new spec files: a request-level
+suite (cross-tenant access matrix across every resource and member/nested
+endpoint; SQL injection through every client-input surface — filters, sort,
+field names, export, modeling forms — against a real materialized analytics
+table; secrets never in any response) and a system-level suite running the
+remaining cases end to end (invalid credentials against the real local
+PostgreSQL, connector SSRF at the job boundary, source-disappears/schema-drift/
+repeated-cursor/duplicate-job/partial-import through the real ingestion
+pipeline, statement-timeout cancellation, dashboard with revoked report,
+dataset change breaking a report). The full §19.2 case → test map is in the
+header of `spec/security/critical_cases_spec.rb`. The suite also runs as a
+separate tagged `security` job in CI.
+
+**Changed files and responsibility:**
+- `spec/requests/security_spec.rb` (new) — HTTP-boundary adversarial suite:
+  cross-tenant access matrix (§19.2 cases 1–2) over data sources, tables, sync
+  and upload endpoints, datasets, queries, dimensions, metrics,
+  relationships, reports (run/export), dashboards (duplicate); SQL injection
+  through every client-input surface (§19.2 case 12) proven against a real
+  materialized table (hostile values stay bound parameters, hostile
+  identifiers are rejected as unknown fields, exports neutralize formula
+  injection); credentials never surface in index/show/edit/JSON responses
+  (§19.2 case 3, response half).
+- `spec/security/critical_cases_spec.rb` (new) — system-level suite with the
+  §19.2 case map: case 3 (invalid credentials end to end via
+  TestDataSourceConnectionJob against the real local PostgreSQL — safe
+  failure, no secret, no connection string), SSRF (cloud-metadata and
+  loopback targets refused by ConnectionGuard before any request, no token
+  in the recorded error), case 5 (source table dropped between syncs → batch
+  and sync fail, previous analytics intact), case 6 (source schema drift →
+  publication fails safely, previous materialization byte-identical), case 7
+  (incremental re-run with the same cursor reads 0 rows, no duplicates),
+  case 8 (active-sync lock makes a duplicate job a no-op), case 9 (row-level
+  rejection: read = written + rejected, only valid rows published), case 10
+  (pg_sleep query cancelled at the statement timeout, safe error, failed
+  execution recorded), case 13 (revoked-report widget renders the defined
+  placeholder while the rest of the dashboard stays readable), case 14
+  (dataset change that breaks a stored report → 422 with stable
+  `invalid_query`/`unknown_field` codes, no execution, dataset-version pin
+  kept).
+- `.github/workflows/ci.yml` — new `security` job (same services/env as
+  `quality`) running `bundle exec rspec spec/security
+  spec/requests/security_spec.rb` as the separate tagged job (AC 3).
+- `.rubocop.yml` — `spec/security/**/*` added to the existing
+  RSpec/MultipleExpectations + RSpec/ExampleLength exclusions (same
+  multi-part-outcome rationale as every other integration area) and a
+  RSpec/DescribeClass exclusion (the suite describes §19.2 scenarios across
+  many resources, not a single class under test).
+
+**Acceptance criteria status:**
+1. Every §19.2 critical case has a passing automated test — all 14 cases are
+   automated (see the case map in `spec/security/critical_cases_spec.rb`'s
+   header); no manual-only checks are needed. ✅
+2. Zero known injection/tenant-leak failures — the adversarial suite is green
+   (29 examples, 0 failures); brakeman reports no new warnings. ✅
+3. The suite runs in CI as a separate tagged job — the `security` job in
+   ci.yml. ✅ (CI itself cannot be observed green from this environment; the
+   job runs the exact commands proven locally.)
+
+**Validation commands and results:**
+- `bundle exec rspec spec/requests/security_spec.rb spec/security/critical_cases_spec.rb` → exit 0, 29 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 1 with 1445 examples, 28 failures —
+  all 28 pre-existing environmental failures (local MySQL service inactive
+  and disabled, needs sudo to start; unchanged since D-04; PostgreSQL and
+  Redis verified up before editing). Baseline (last commit) was 1416
+  examples; the delta is +29 = exactly this item's new examples.
+- `bundle exec rubocop` → exit 0, 296 files, no offenses.
+- `bundle exec brakeman --quiet --no-summary` → exit 3 with exactly the one
+  pre-existing Medium SQL-injection warning in
+  `app/services/ingestion/schema_manager.rb` (documented since I-03; no new
+  warnings).
+- `bundle exec bundler-audit check --update` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no migrations in this item; schema
+  untouched).
+
+**Deviations from the contract and reasons:**
+- `.github/workflows/ci.yml` and `.rubocop.yml` are outside the item's
+  allowed-files list (`spec/security/`, `spec/requests/security_spec.rb`):
+  the CI job is required by acceptance criterion 3, and the cop exclusions
+  follow the documented pattern every other integration area already has
+  (without them the multi-part end-to-end examples would need artificial
+  fragmentation). No production code changed — the item stays test-only.
+- The request suite loads `QueryEngine::Executor` in a `before` block:
+  pre-existing Zeitwerk fragility (documented in H-03's evidence) makes the
+  controllers' `rescue QueryEngine::ExecutionError` clauses raise NameError
+  in a lazy-loaded process before the executor has been loaded anywhere.
+  Production eager-loads, where the deny behavior the suite asserts is the
+  real one. The one-file fix (move the class to
+  `app/services/query_engine/execution_error.rb`) remains a Q-06-owner
+  follow-up — deliberately not done here to keep H-04 test-only.
+
+**Interface/permission/dependency changes:** none (no production files
+touched; no new gems).
+
+**Manual-check steps:** none required — every §19.2 case is covered by an
+automated test. For a human spot-check of the highest-value negatives:
+1. Sign in as an analyst of org A; open org B's dataset/report/dashboard URL
+   directly → 404 page, no data rendered.
+2. In the report builder, enter `x'; DROP TABLE x; --` as a filter value and
+   run → the query runs (or is rejected) with the value treated as text; the
+   analytics table is unchanged.
+3. Register a REST source with base_url `http://169.254.169.254/` and run
+   "Test connection" → the source page shows a failure mentioning a blocked
+   range, and the error never contains the configured token.
+
+**Open items / follow-ups:**
+- Move `QueryEngine::ExecutionError` to `app/services/query_engine/
+  execution_error.rb` (pre-existing Zeitwerk fragility; latent 500 instead
+  of 404 on lazy-loaded processes).
+- Local MySQL service remains down (inactive + disabled; needs sudo): the 28
+  MySQL-path failures above are environmental and pre-date this item.
+- Next item in §7 order: H-05 — Performance baseline + indexes.

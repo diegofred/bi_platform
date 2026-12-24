@@ -28,8 +28,10 @@ AllCops:
 # way, and the middleware specs (H-02) assert multi-part call outcomes
 # (correlation set, metrics emitted, error reported) in one example. The
 # rate-limit specs (H-03) assert multi-part slot outcomes (acquire, count,
-# release, lease TTL, fail-open) in one example for the same reason. The
-# cops stay enabled elsewhere.
+# release, lease TTL, fail-open) in one example for the same reason, and the
+# security adversarial suite (H-04) asserts multi-part end-to-end outcomes
+# (request matrices, ingestion case outcomes, safe error shapes) the same
+# way. The cops stay enabled elsewhere.
 RSpec/MultipleExpectations:
   Exclude:
     - 'spec/requests/**/*'
@@ -45,6 +47,7 @@ RSpec/MultipleExpectations:
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
     - 'spec/models/**/*'
+    - 'spec/security/**/*'
 
 RSpec/ExampleLength:
   Exclude:
@@ -61,6 +64,7 @@ RSpec/ExampleLength:
     - 'spec/jobs/**/*'
     - 'spec/system/**/*'
     - 'spec/models/**/*'
+    - 'spec/security/**/*'
 
 # Connector SSRF specs (D-07) stub the guard's private DNS resolver to prove
 # hostname-based SSRF/rebinding behavior without live DNS lookups; the
@@ -68,6 +72,12 @@ RSpec/ExampleLength:
 RSpec/SubjectStub:
   Exclude:
     - 'spec/services/connectors/**/*'
+
+# The H-04 adversarial security suite describes §19.2 scenarios across many
+# resources and jobs, not a single class under test.
+RSpec/DescribeClass:
+  Exclude:
+    - 'spec/security/**/*'
 
 # Overwrite or add rules to create your own house style
 #

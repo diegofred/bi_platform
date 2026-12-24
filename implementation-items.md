@@ -1257,7 +1257,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] H-01 — Audit events.
 - [x] H-02 — Observability baseline.
 - [x] H-03 — Rate limiting + payload limits.
-- [ ] H-04 — Security test suite (§19.2 matrix).
+- [x] H-04 — Security test suite (§19.2 matrix).
 - [ ] H-05 — Performance baseline + indexes.
 - [ ] H-06 — Backup/restore, deploy docs, staging (BLOCKED: platform decision).
 - [ ] H-07 — End-to-end acceptance (§28 flow).
