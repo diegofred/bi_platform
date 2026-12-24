@@ -1,0 +1,26 @@
+<%# R-06 — one dashboard widget in read mode: the report's visualization
+    through the chart layer (the same R-03/R-04 seam as the report page —
+    server-built option JSON, no SQL anywhere), the defined placeholder for
+    a revoked or deleted report (R-05 AC 4, plan §19.2 case 13), and a safe
+    per-widget error state. The stored §13.2 layout entry positions the
+    widget on the grid; without one it flows in position order. %>
+<% layout_widgets = dashboard.layout.is_a?(Hash) && dashboard.layout["widgets"].is_a?(Array) ?
+                      dashboard.layout["widgets"] : [] %>
+<% entry = layout_widgets.find { |candidate| candidate["id"] == widget.id } %>
+<div class="dashboard-widget" data-widget-id="<%= widget.id %>"
+     style="<%= widget_grid_style(entry, widget) %>">
+  <div class="widget-title">
+    <% if widget.report_available? %>
+      <%= link_to widget.report.name, report_path(widget.report) %>
+    <% else %>
+      <span data-widget-placeholder="true">Report no longer available</span>
+    <% end %>
+  </div>
+  <div class="widget-body">
+    <% if state[:status] == :ok %>
+      <%= render "reports/visualization", report: widget.report, result: state[:result] %>
+    <% elsif state[:status] == :error || state[:status] == :invalid %>
+      <p class="widget-error"><%= state[:message] %></p>
+    <% end %>
+  </div>
+</div>

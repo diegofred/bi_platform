@@ -257,4 +257,148 @@ RSpec.describe "Dashboards", type: :request do
       expect(response).to redirect_to(root_path)
     end
   end
+
+  # -- R-06: the builder ----------------------------------------------------
+
+  describe "R-06 builder round trips (PATCH with builder_op)" do
+    let(:dashboard) { create(:dashboard, organization: organization) }
+
+    it "adds a widget from the builder's add control and re-derives the layout" do
+      expect do
+        patch dashboard_path(dashboard), params: {
+          builder_op: "add_widget", add_widget_report_id: report.id,
+          dashboard: { name: dashboard.name }
+        }
+      end.to change { dashboard.dashboard_widgets.count }.by(1)
+
+      expect(response).to redirect_to(edit_dashboard_path(dashboard))
+      widget = dashboard.dashboard_widgets.last
+      expect(widget.report).to eq(report)
+      expect(widget.position).to eq(0)
+      expect(dashboard.reload.layout["widgets"].map { |entry| entry["id"] }).to eq([ widget.id ])
+    end
+
+    it "moves a widget up and re-derives the layout in the new order" do
+      first_widget = create(:dashboard_widget, dashboard: dashboard, report: report, position: 0)
+      second_widget = create(:dashboard_widget, dashboard: dashboard,
+                                                report: create(:report, organization: organization),
+                                                position: 1)
+
+      patch dashboard_path(dashboard), params: {
+        builder_op: "move_up:#{second_widget.id}", dashboard: { name: dashboard.name }
+      }
+
+      expect(response).to redirect_to(edit_dashboard_path(dashboard))
+      expect(second_widget.reload.position).to eq(0)
+      expect(first_widget.reload.position).to eq(1)
+      expect(dashboard.reload.layout["widgets"].map { |entry| entry["id"] })
+        .to eq([ second_widget.id, first_widget.id ])
+    end
+
+    it "rejects an add without a chosen report" do
+      expect do
+        patch dashboard_path(dashboard), params: {
+          builder_op: "add_widget", add_widget_report_id: "",
+          dashboard: { name: dashboard.name }
+        }
+      end.not_to change(DashboardWidget, :count)
+
+      expect(response).to redirect_to(edit_dashboard_path(dashboard))
+      expect(flash[:alert]).to eq("Choose a report to add as a widget.")
+    end
+
+    it "denies a viewer" do
+      viewer = create(:user)
+      create(:membership, organization: organization, user: viewer, role: "viewer")
+      sign_in viewer
+
+      patch dashboard_path(dashboard), params: {
+        builder_op: "add_widget", add_widget_report_id: report.id,
+        dashboard: { name: dashboard.name }
+      }
+
+      expect(dashboard.reload.dashboard_widgets).to be_empty
+      expect(response).to redirect_to(root_path)
+    end
+  end
+
+  describe "R-06 layout derivation (the builder form posts no layout JSON)" do
+    it "derives the §13.2 layout from the widget rows on save" do
+      dashboard = create(:dashboard, organization: organization)
+      widget = create(:dashboard_widget, dashboard: dashboard, report: report,
+                                         position: 0, width: 5, height: 3)
+
+      patch dashboard_path(dashboard), params: { dashboard: {
+        name: dashboard.name,
+        dashboard_widgets_attributes: { "0" => { id: widget.id, report_id: report.id,
+                                                 position: 0, width: 5, height: 3 } }
+      } }
+
+      expect(response).to redirect_to(dashboard_path(dashboard))
+      expect(dashboard.reload.layout).to eq(
+        "columns" => 12,
+        "widgets" => [ { "id" => widget.id, "x" => 0, "y" => 0, "width" => 5, "height" => 3 } ]
+      )
+    end
+
+    it "rejects a derived layout whose widget exceeds the grid and rolls the save back" do
+      dashboard = create(:dashboard, organization: organization)
+      widget = create(:dashboard_widget, dashboard: dashboard, report: report,
+                                         position: 0, width: 6, height: 4)
+      original_layout = dashboard.layout
+
+      patch dashboard_path(dashboard), params: { dashboard: {
+        name: dashboard.name,
+        dashboard_widgets_attributes: { "0" => { id: widget.id, report_id: report.id,
+                                                 position: 0, width: 13, height: 4 } }
+      } }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("exceeds the 12-column grid")
+      expect(widget.reload.width).to eq(6)
+      expect(dashboard.reload.layout).to eq(original_layout)
+    end
+  end
+
+  # -- R-06: the read mode's visibility application -------------------------
+
+  describe "R-06 read mode visibility" do
+    it "denies a viewer a private dashboard" do
+      dashboard = create(:dashboard, organization: organization, visibility: "private")
+      viewer = create(:user)
+      create(:membership, organization: organization, user: viewer, role: "viewer")
+      sign_in viewer
+
+      get dashboard_path(dashboard)
+
+      expect(response).to redirect_to(root_path)
+      expect(flash[:alert]).to eq("You are not allowed to perform this action.")
+    end
+
+    it "hides private dashboards from the index of a member without the manage role" do
+      create(:dashboard, organization: organization, name: "Shared board", visibility: "members")
+      create(:dashboard, organization: organization, name: "Secret board", visibility: "private")
+      viewer = create(:user)
+      create(:membership, organization: organization, user: viewer, role: "viewer")
+      sign_in viewer
+
+      get dashboards_path
+
+      expect(response.body).to include("Shared board")
+      expect(response.body).not_to include("Secret board")
+    end
+
+    it "lists private dashboards to an owner" do
+      create(:dashboard, organization: organization, name: "Shared board", visibility: "members")
+      create(:dashboard, organization: organization, name: "Secret board", visibility: "private")
+      owner = create(:user)
+      create(:membership, organization: organization, user: owner, role: "owner")
+      sign_in owner
+
+      get dashboards_path
+
+      expect(response.body).to include("Shared board")
+      expect(response.body).to include("Secret board")
+    end
+  end
 end

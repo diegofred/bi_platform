@@ -3616,3 +3616,156 @@ role gating and tenant isolation. The builder/read-mode UI is R-06.
 - Pre-existing issues recorded by earlier items (R-01 run-button Turbo
   redirect, R-02 `fieldMetadata` script escaping, `_form.html.erb`
   preview headers) are unchanged by this item.
+
+## R-06 — Dashboard Builder UI: widgets, reorder, resize, read mode (2026-12-24)
+
+**What was implemented:** The dashboard composition surface (plan §13.1/§13.2)
+and the read mode. The builder (`edit`/`new`) manages widget rows with
+round-trip buttons — add (report picker), move up/down, remove — plus
+width/height fields to resize; every button is a plain form submit, so the
+builder works without JavaScript, and the new
+`dashboard_builder` Stimulus controller adds drag-to-reorder and a
+drag-resize handle on top of the same inputs (progressive enhancement, same
+pattern as the R-02 report builder). The §13.2 layout JSONB is derived
+server-side from the persisted widget rows (`Dashboard#layout_from_widgets`,
+row-packed in position order, never overlapping) whenever the form posts
+widget attributes without an explicit `layout_json`; a client that submits
+`layout_json` (the R-05 API path) keeps the exact R-05 behavior, and the
+R-05 layout validation governs both paths. The read mode (`show`) renders
+each widget positioned by the stored layout (CSS grid over the §13.2
+coordinates) through its report's query path: the stored definition is
+re-validated (Q-01), executed by the Q-04 executor with its hard row cap and
+statement timeout, and each widget renders through the R-03/R-04 chart layer
+(option JSON + `chart_controller`, no SQL anywhere). Per-widget permission
+checks: a revoked (archived) or deleted report renders the defined R-05
+placeholder; an engine failure (stale/not-materialized dataset, invalid
+stored definition) renders a safe per-widget error without breaking the
+dashboard. Viewing the dashboard is the widget-data grant: the new
+`QueryEngine::DashboardReadAuthorizer` authorizes a widget's dataset exactly
+while `DashboardPolicy#show?` passes — this is the "sharing arrives with
+dashboards" surface (§28 step 12: a Viewer opens the dashboard and sees the
+widgets). `DashboardPolicy` now applies the visibility semantics R-05
+recorded as deferred: a "members" dashboard is readable by every active
+member, a "private" one by Owner/Admin only, enforced at `show?` and mirrored
+in the index Scope (private dashboards are not listed to members without the
+manage role).
+
+**Changed files and responsibility:**
+- `app/controllers/dashboards_controller.rb` — builder round trips
+  (`builder_op` add_widget/move_up/move_down, persist-then-mutate), the
+  transactional layout derivation on save (`save_with_derived_layout`), and
+  the read-mode widget states (`widget_state`: validate → execute → safe
+  error mapping).
+- `app/models/dashboard.rb` — `layout_from_widgets` (+ private
+  `next_free_slot` row-packing; a width beyond the grid is parked so the
+  layout validation rejects it with its stable message instead of looping).
+- `app/policies/dashboard_policy.rb` — visibility application at `show?`
+  and in the Scope (R-05's recorded deferral lands here).
+- `app/services/query_engine/dashboard_read_authorizer.rb` — the read-mode
+  authorizer (dataset grant = the dashboard being viewable right now,
+  re-resolved server-side per check; DatasetPolicy and the report run path
+  untouched).
+- `app/helpers/dashboards_helper.rb` — `widget_grid_style` (1-based CSS grid
+  lines over the 0-based §13.2 coordinates).
+- `app/views/dashboards/_form.html.erb` — the builder (widget rows, add
+  control, move/remove controls, resize fields, Stimulus hooks; the R-05
+  layout JSON textarea is gone).
+- `app/views/dashboards/show.html.erb` — the read mode (layout-positioned
+  widget grid, flash display added like the other show views).
+- `app/views/dashboards/_widget.html.erb` — one widget: title link or
+  placeholder, visualization through the chart layer, safe error state.
+- `app/javascript/controllers/dashboard_builder_controller.js` — drag
+  reorder (renumbers the position inputs) + drag-resize handle (pointer
+  movement → grid columns); submits nothing itself.
+- `spec/system/dashboard_builder_spec.rb` — AC 1 (build/move/resize/persist
+  + read-mode reload), remove, Viewer read mode, revoked-report placeholder,
+  private-dashboard denial, owner access, AC 3 (QueryExecution recorded per
+  widget), per-widget safe error.
+- `spec/requests/dashboards_spec.rb` — builder round trips, layout
+  derivation + rollback, read-mode visibility negatives (viewer denied on
+  private show; index hides private dashboards from non-managers; owner
+  sees them).
+
+**Deviations from the contract and reasons:**
+1. Files beyond the item's listed set (controller, model, policy, authorizer
+   service, helper, request specs): the item's responsibility — builder
+   persistence, layout derivation, read-mode execution and per-widget
+   checks — lives in these files; the views/JS alone cannot carry it. Same
+   recorded precedent as D-05/R-05 ("required by the item's own
+   responsibility").
+2. Permission changes (expected for this item): `DashboardPolicy#show?` and
+   the index Scope now apply the `members`/`private` visibility (R-05's
+   evidence recorded the deferral: "the read-mode policy application lands
+   with R-06 where it becomes observable"); the new read-mode authorizer
+   grants widget dataset access to dashboard viewers (the sharing surface —
+   §28 step 12). DatasetPolicy, the Q-06 endpoint and the report run path
+   are unchanged.
+3. The layout is derived from the widget rows instead of being authored as
+   JSON: §13.1's features are reorder + resize (not free placement), the
+   widget rows carry no x/y columns, and derivation guarantees the §13.2
+   identity rule (real record ids) and non-overlap by construction. An
+   explicit `layout_json` submission still wins (R-05 behavior preserved,
+   no existing test weakened).
+4. Widget removal uses the nested-attributes `_destroy` checkbox (the
+   standard Rails pattern); §13.1 does not list removal but a builder that
+   cannot undo an add is not usable.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/requests/dashboards_spec.rb spec/models/dashboard_spec.rb spec/models/dashboard_widget_spec.rb` → exit 0, 46 examples, 0 failures.
+- `bundle exec rspec spec/system/dashboard_builder_spec.rb` → exit 0, 8 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 1256 examples, 0 failures (baseline 1239 after R-05; +17).
+- `bundle exec rubocop` → exit 0, 247 files, no offenses (no cop disabled).
+- `bundle exec brakeman` → exit 3 with the 1 pre-existing medium-confidence
+  SQL warning at `app/services/ingestion/schema_manager.rb:102` (I-03,
+  documented in earlier entries) — no new warnings from this item.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- No migrations (no schema change); `db:migrate` unaffected.
+- Interface changes: new `Dashboard#layout_from_widgets`,
+  `QueryEngine::DashboardReadAuthorizer`, the `builder_op`/`add_widget_report_id`
+  params on the dashboards update path. No interface of a previously
+  completed item was altered.
+- Dependency changes: none (no new gems).
+
+**Manual-check steps (UI):**
+1. Sign in as an Analyst; go to Dashboards → New dashboard; create "Sales
+   overview". Expected: the dashboard page shows "No widgets yet."
+2. Open Edit. Expected: the builder shows a "Widgets" fieldset with no rows
+   and an "Add report as widget" picker.
+3. Pick a report and click "Add widget"; repeat with a second report.
+   Expected: after each click the builder re-renders with one more row; the
+   dashboard's stored layout now contains an entry per widget.
+4. Click "Move up" on the second row. Expected: the rows swap and the
+   stored layout order follows the new position order.
+5. Change the first row's Width to 4 and the second's to 8; click
+   "Update Dashboard". Expected: redirect to the dashboard; the widgets
+   render with their report's data (KPI value / table rows), sized 4 and 8
+   columns of the 12-column grid; reloading the page shows the same
+   arrangement.
+6. Check "Remove" on a row and save. Expected: the widget disappears and
+   the layout is re-derived.
+7. (With JavaScript enabled) drag a widget row onto another. Expected: the
+   rows reorder and the position inputs are renumbered; drag a row's
+   "Resize" handle sideways. Expected: the width input changes in grid
+   columns; saving persists both.
+8. Sign in as a Viewer of the same organization and open the dashboard.
+   Expected: the widgets render with data; no Edit link is offered.
+9. Set the dashboard's visibility to "private" (as a manager), then open it
+   as the Viewer. Expected: redirect to home with "You are not allowed to
+   perform this action."; the dashboard also disappears from the Viewer's
+   dashboards list.
+10. Archive one of the widget's reports, then open the dashboard as the
+    Viewer. Expected: that widget shows "Report no longer available" while
+    the other widgets still render.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains the first unchecked §7 item — blocked on
+  local MySQL admin access (root is `auth_socket`-only; sudo needs the
+  user's password; user `diego` has no MySQL account), re-verified this
+  run and skipped with that reason; must complete before any MySQL
+  ingestion path (I-04+ for mysql sources).
+- R-07 (global filters) builds on this read mode: `filters_configuration`
+  is still unused, and the read-mode authorizer's field-level default
+  (`field_authorized? → true`) is the point R-07 revisits.
+- The read mode executes each widget's query on every show request; Q-05's
+  cache already deduplicates repeated runs, but per-request fan-out can be
+  revisited with H-05 (performance baseline) if needed.

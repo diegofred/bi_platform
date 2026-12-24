@@ -72,6 +72,26 @@ class Dashboard < ApplicationRecord
     copy
   end
 
+  # R-06 — derives the §13.2 layout from the widget rows: position order,
+  # each widget row-packed into the first free slot of the grid (width
+  # and height from the widget record). Row-packing cannot produce
+  # overlaps, so a derived layout passes the layout validation whenever
+  # every width fits the grid; a width beyond the column count is left to
+  # that validation to reject with its stable message. The builder (R-06)
+  # calls this after the widgets are persisted, because the §13.2
+  # identity rule requires real widget record ids.
+  def layout_from_widgets
+    columns = layout.is_a?(Hash) && layout["columns"].is_a?(Integer) ? layout["columns"] : DEFAULT_COLUMNS
+    placed = []
+    entries = dashboard_widgets.order(:position, :id).map do |widget|
+      x, y = next_free_slot(placed, widget.width, widget.height, columns)
+      entry = { "id" => widget.id, "x" => x, "y" => y, "width" => widget.width, "height" => widget.height }
+      placed << entry
+      entry
+    end
+    { "columns" => columns, "widgets" => entries }
+  end
+
   private
 
     # R-05 AC 1 — the layout contract: schema shape, coords within the
@@ -168,6 +188,22 @@ class Dashboard < ApplicationRecord
 
       first_x < second_x + second_w && second_x < first_x + first_w &&
         first_y < second_y + second_h && second_y < first_y + first_h
+    end
+
+    def next_free_slot(placed, width, height, columns)
+      # A width wider than the grid has no free slot anywhere; park it
+      # below everything so the layout validation rejects it with its
+      # stable message instead of this scan looping forever.
+      return [ 0, placed.map { |entry| entry["y"] + entry["height"] }.max || 0 ] if width > columns
+
+      y = 0
+      loop do
+        (0..(columns - width)).each do |x|
+          candidate = { "x" => x, "y" => y, "width" => width, "height" => height }
+          return [ x, y ] unless placed.any? { |entry| overlap?(candidate, entry) }
+        end
+        y += 1
+      end
     end
 
     def remapped_layout(id_map)

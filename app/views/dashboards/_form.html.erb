@@ -1,4 +1,11 @@
-<%= form_with model: dashboard do |form| %>
+<%# R-06 — the dashboard builder (plan §13.1): widget rows for the placed
+    reports, round-trip buttons to add/reorder/remove, and width/height
+    fields to resize. Every button is a normal form submit, so the builder
+    works without JavaScript; the dashboard_builder controller adds
+    drag-to-reorder and drag-resize on top of the same inputs. The §13.2
+    layout is derived server-side from these rows (no layout JSON input:
+    the identity rule and the layout validation are the server's job). %>
+<%= form_with model: dashboard, data: { controller: "dashboard-builder" } do |form| %>
   <% if dashboard.errors.any? %>
     <ul>
       <% dashboard.errors.full_messages.each do |message| %>
@@ -20,34 +27,54 @@
     <%= form.select :visibility, Dashboard::VISIBILITIES, selected: dashboard.visibility %>
   </div>
 
-  <%# R-05 — the layout JSON is the backend-validated §13.2 shape; the
-      drag-and-drop builder that produces it lands with R-06. %>
-  <div>
-    <%= form.label :layout_json, "Layout (JSON)" %>
-    <%= form.text_area :layout_json, rows: 6,
-                       value: dashboard.layout.blank? ? "" : JSON.pretty_generate(dashboard.layout) %>
-  </div>
-
-  <%# R-05 — widgets are real records: each row references an existing
-      report of this organization (validated by the model and pinned by
-      the composite foreign key). %>
-  <fieldset>
+  <fieldset data-dashboard-builder-target="canvas"
+            data-columns="<%= dashboard.layout.is_a?(Hash) && dashboard.layout["columns"].is_a?(Integer) ?
+                            dashboard.layout["columns"] : Dashboard::DEFAULT_COLUMNS %>">
     <legend>Widgets</legend>
     <%= form.fields_for :dashboard_widgets do |widget_fields| %>
-      <div>
+      <div class="widget-row" data-dashboard-builder-target="row"
+           data-widget-id="<%= widget_fields.object.id %>"
+           <% if widget_fields.object.persisted? %>
+             draggable="true"
+             data-action="dragstart->dashboard-builder#dragStart
+                          dragover->dashboard-builder#dragOver
+                          drop->dashboard-builder#drop"
+           <% end %>>
         <%= widget_fields.hidden_field :id if widget_fields.object.persisted? %>
         <%= widget_fields.label :report_id, "Report" %>
         <%= widget_fields.collection_select :report_id, @reports, :id, :name,
                                             prompt: "Choose a report" %>
         <%= widget_fields.label :position, "Position" %>
-        <%= widget_fields.number_field :position, min: 0 %>
+        <%= widget_fields.number_field :position, min: 0,
+                                       data: { dashboard_builder_target: "position" } %>
         <%= widget_fields.label :width, "Width" %>
-        <%= widget_fields.number_field :width, min: 1 %>
+        <%= widget_fields.number_field :width, min: 1,
+                                       data: { dashboard_builder_target: "width" } %>
         <%= widget_fields.label :height, "Height" %>
         <%= widget_fields.number_field :height, min: 1 %>
+        <% if widget_fields.object.persisted? %>
+          <button type="submit" name="builder_op"
+                  value="move_up:<%= widget_fields.object.id %>">Move up</button>
+          <button type="submit" name="builder_op"
+                  value="move_down:<%= widget_fields.object.id %>">Move down</button>
+          <%= widget_fields.label :_destroy, "Remove" %>
+          <%= widget_fields.check_box :_destroy %>
+        <% end %>
+        <span data-dashboard-builder-target="handle"
+              data-action="pointerdown->dashboard-builder#resizeStart">Resize</span>
       </div>
     <% end %>
   </fieldset>
+
+  <% unless dashboard.new_record? %>
+    <div>
+      <%= label_tag :add_widget_report_id, "Add report as widget" %>
+      <%= select_tag :add_widget_report_id,
+                     options_from_collection_for_select(@reports, :id, :name),
+                     prompt: "Choose a report" %>
+      <button type="submit" name="builder_op" value="add_widget">Add widget</button>
+    </div>
+  <% end %>
 
   <div>
     <%= form.submit %>

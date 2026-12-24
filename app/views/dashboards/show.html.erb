@@ -1,40 +1,27 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
 <h1><%= @dashboard.name %></h1>
 <p><%= @dashboard.description %></p>
 <p>Visibility: <%= @dashboard.visibility %></p>
 
-<h2>Widgets</h2>
+<%# R-06 — read mode: each widget renders through its report's query path
+    (per-widget permission checks in the controller), positioned by the
+    stored §13.2 layout when it has one and stacked in position order
+    otherwise. A widget failure renders its own safe state and never breaks
+    the dashboard. %>
+<% columns = @dashboard.layout.is_a?(Hash) && @dashboard.layout["columns"].is_a?(Integer) ?
+              @dashboard.layout["columns"] : Dashboard::DEFAULT_COLUMNS %>
+<div class="dashboard-grid"
+     style="display:grid; grid-template-columns:repeat(<%= columns %>, 1fr); gap:1rem; align-items:start;">
+  <% @widget_states.each do |widget, state| %>
+    <%= render "dashboards/widget", dashboard: @dashboard, widget: widget, state: state %>
+  <% end %>
+</div>
 
-<% if @widgets.empty? %>
+<% if @widget_states.empty? %>
   <p>No widgets yet.</p>
 <% end %>
-
-<table>
-  <thead>
-    <tr>
-      <th>Position</th>
-      <th>Report</th>
-      <th>Size</th>
-    </tr>
-  </thead>
-  <tbody>
-    <% @widgets.each do |widget| %>
-      <tr>
-        <td><%= widget.position %></td>
-        <td>
-          <%# R-05 AC 4 (plan §19.2 case 13): a widget whose report was
-              deleted or revoked renders a defined placeholder, never an
-              error page. %>
-          <% if widget.report_available? %>
-            <%= link_to widget.report.name, report_path(widget.report) %>
-          <% else %>
-            <span data-widget-placeholder="true">Report no longer available</span>
-          <% end %>
-        </td>
-        <td><%= widget.width %> x <%= widget.height %></td>
-      </tr>
-    <% end %>
-  </tbody>
-</table>
 
 <% if policy(@dashboard).update? %>
   <%= link_to "Edit", edit_dashboard_path(@dashboard) %>
