@@ -38,14 +38,18 @@ RSpec.describe TestDataSourceConnectionJob, type: :job do
     expect(source.last_test_error).not_to include("wrong-secret-pw")
   end
 
-  it "reports a safe error for an adapter whose connector is not implemented (deferred D-04)" do
-    source.update!(adapter_type: "mysql")
+  it "tests a MySQL source against the local MySQL (D-04 wired through the D-05 job)" do
+    MysqlConnectorTestDatabase.reset
+    source.update!(
+      adapter_type: "mysql",
+      configuration: MysqlConnectorTestDatabase.reader_configuration,
+      credentials: MysqlConnectorTestDatabase.reader_credentials
+    )
 
-    perform
+    expect { perform }.to change { source.reload.last_tested_at }.from(nil)
 
-    expect(source.reload.last_test_outcome).to eq("failed")
-    expect(source.last_test_error).to include("mysql")
-    expect(source.last_test_error).not_to include("s3cr3t-pw")
+    expect(source.reload.last_test_outcome).to eq("succeeded")
+    expect(source.last_test_error).to be_nil
   end
 
   it "no-ops for a source of another organization (cross-tenant)" do

@@ -74,3 +74,6 @@ gem "roo", ">= 4.0"
 gem "webmock", ">= 6.0", group: :test
 
 gem "redis", ">= 5.4"
+
+# D-04 — MySQL connector driver (plan §8.3.2).
+gem "mysql2", "~> 0.5"

@@ -4133,3 +4133,92 @@ the server-side `Current` context only (T-02 rule).
   forged-organization requests write no events for the wrong org).
 - A future UI for the trail (org-admin audit log page) is not part of the
   MVP plan; the data model is ready for it.
+
+---
+
+## D-04 — MySQL connector
+
+**Date:** 2026-12-24
+
+**What was implemented:** `Connectors::Mysql` (plan §8.3.2) implementing the full
+six-operation contract of §8.1/§8.2 against an external MySQL source, mirroring the
+D-03 PostgreSQL connector: `test_connection`, `discover_schema`, `list_tables`,
+`describe_table`, `extract` (full + keyset cursor pagination, batched, limit-capped),
+`capabilities`. Security posture per §8.4: session forced read-only
+(`SET SESSION TRANSACTION READ ONLY`), server-side statement timeout
+(`max_execution_time`) plus a client read timeout for non-SELECT responses,
+identifiers validated and backtick-quoted, cursor values escaped through the
+driver, sanitized connection errors with no credentials/connection strings, TLS
+when offered (`ssl_mode "preferred"`, verification never disabled). The local
+MySQL blocker recorded after H-01 (root was auth_socket-only) is resolved: the
+local service accepts `root` over TCP 127.0.0.1:3306, verified before editing.
+
+**Changed files and responsibility:**
+- `app/services/connectors/mysql.rb` — the connector (new).
+- `spec/support/mysql_connector_test_database.rb` — local MySQL test fixture
+  (provisions `bi_connector_test` DB + SELECT-only user `bi_connector_reader`
+  via the admin connection; admin credentials default to the local dev
+  root/password, overridable via `BI_MYSQL_ADMIN_USER`/`BI_MYSQL_ADMIN_PASSWORD`).
+- `spec/services/connectors/mysql_spec.rb` — 27 integration examples against the
+  local MySQL (contract shared example, typed extraction, batching, cursor
+  keyset pagination, limit, injection/identifier negatives, read-only session,
+  statement timeout).
+- `Gemfile`/`Gemfile.lock` — `mysql2 ~> 0.5` (0.5.7 pinned in the lockfile);
+  justification: the D-04 contract lists the gem (plan §8.3.2 driver).
+- `spec/services/connectors/registry_spec.rb` — the "connector not implemented
+  yet" example could no longer use `mysql` (now implemented); rewritten with a
+  hypothetical registered-but-unimplemented adapter via `stub_const`, preserving
+  the loud-failure contract.
+- `spec/jobs/test_data_source_connection_job_spec.rb` — the D-05 placeholder
+  "deferred D-04" example (mysql → ConnectorNotImplementedError) replaced with
+  the real path: the job tests a MySQL source against the local MySQL and
+  records success.
+
+**Deviations from the contract and reasons:**
+1. Two spec files beyond the item's literal list (`registry_spec.rb`,
+   `test_data_source_connection_job_spec.rb`) — both contained placeholders
+   that assumed the MySQL connector did not exist; D-04 completing makes them
+   factually wrong, and updating them is the item's own scope (no behavior of
+   prior items weakened: the loud-failure and safe-error contracts are
+   re-proven with equivalent examples).
+2. The statement-timeout spec uses a cartesian `information_schema` scan
+   instead of `SLEEP()`: MySQL's `max_execution_time` applies to SELECTs but
+   exempts `SLEEP()` (verified empirically; error 3024 fires on the scan).
+3. The read-only write-attempt spec accepts either denial layer: the
+   SELECT-only grants deny the INSERT before the session read-only flag is
+   consulted; a second example bypasses the session flag
+   (`SET SESSION TRANSACTION READ WRITE`) and proves the privilege layer still
+   refuses.
+4. A hostile cursor value (`"20 OR 1=1"`) is escaped and treated as data;
+   MySQL coerces the quoted string to its numeric prefix, so the spec asserts
+   equality with the plain cursor-20 result (executing the payload as SQL
+   would return every row).
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/connectors/mysql_spec.rb
+  spec/services/connectors/registry_spec.rb` → exit 0, 33 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 1368 examples, 0 failures.
+  Baseline (last commit): 1341 examples; delta +27 = exactly this item's new
+  mysql_spec examples (registry/job spec counts unchanged).
+- `bundle exec rubocop` → exit 0, 267 files, no offenses.
+- `bundle exec brakeman --quiet --no-summary` → exit 0 with exactly the one
+  pre-existing Medium SQL-injection warning in
+  `app/services/ingestion/schema_manager.rb` (documented since I-03; that file
+  is untouched by this item; no new warnings).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- Local services verified before editing: `pg_isready` accepting,
+  `redis-cli ping` → PONG, `mysql -u root -p... -h 127.0.0.1 -e "SELECT 1"` → 1.
+- No migrations in this item; `db:migrate` untouched.
+- Dependency changes: `mysql2` 0.5.7 only (declared by the item's contract).
+- Interface changes: `Connectors::Registry.resolve("mysql")` now returns the
+  real connector instead of raising `ConnectorNotImplementedError` (the
+  evolution D-02 anticipated); no other interface altered. Permission changes:
+  none.
+
+**Open items / follow-ups:**
+- MySQL ingestion paths (I-04+ for mysql sources) are now unblocked; the
+  connector's `extract` feeds the existing pipeline unchanged.
+- The admin credentials for the test fixture default to the local dev
+  root/password; if the host MySQL admin changes, set
+  `BI_MYSQL_ADMIN_USER`/`BI_MYSQL_ADMIN_PASSWORD` in the environment.
+- Next item in §7 order: H-02 — Observability baseline.

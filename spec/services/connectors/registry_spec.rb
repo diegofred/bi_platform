@@ -20,8 +20,12 @@ RSpec.describe Connectors::Registry do
     end
 
     it "fails loudly for a known adapter whose connector is not implemented yet" do
-      expect { described_class.resolve("mysql") }
-        .to raise_error(described_class::ConnectorNotImplementedError, /mysql/)
+      # D-04 completed the five MVP connectors; the loud-failure contract is
+      # proven with a hypothetical registered-but-unimplemented adapter.
+      stub_const("Connectors::Registry::ADAPTER_CLASSES", { "future_db" => "Connectors::FutureDb" }.freeze)
+
+      expect { described_class.resolve("future_db") }
+        .to raise_error(described_class::ConnectorNotImplementedError, /future_db/)
     end
   end
 
