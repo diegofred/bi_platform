@@ -2598,3 +2598,93 @@ disabled globally.
 - The resolver API is class-level and stateless; if Q-03 wants a single composed
   plan object, wrap the four resolvers there (no changes to this item's files
   required).
+
+---
+
+## Q-03 — Filter builder + parameterized SQL builder (2026-12-24)
+
+**What was implemented:** the SQL-generation half of the Query Engine (plan §11.1
+"Parameterized SQL Builder"). `QueryEngine::FilterBuilder` translates one validated
+§11.3 filter into a SQL fragment plus numbered-placeholder binds ($n), with LIKE
+wildcard escaping for `contains` and typed casts (::date/::timestamp) for temporal
+placeholders. `QueryEngine::SqlBuilder` composes the Q-02 resolver outputs
+(DatasetResolver target, DimensionResolver/MetricResolver fields,
+RelationshipResolver join plan) into one parameterized SELECT: dimensions and
+metrics aliased to their business names, GROUP BY per dimension when metrics are
+aggregated, dimension filters as WHERE / metric filters as HAVING, ORDER BY from
+the sort entries, LIMIT as a bind.
+
+**Changed files and responsibility:**
+- `app/services/query_engine/filter_builder.rb` — operator→SQL translation; values
+  are binds only, identifiers never pass through it.
+- `app/services/query_engine/sql_builder.rb` — composition + resolution of filter
+  and sort references; identifier quoting from metadata only; calculated-metric
+  rendering via the S-02 ExpressionValidator TOKEN grammar (single parser).
+- `spec/services/query_engine/filter_builder_spec.rb` — per-operator matrix,
+  offset numbering, contains escaping, temporal casts, defense-in-depth negatives.
+- `spec/services/query_engine/sql_builder_spec.rb` — §11.2 snapshot, per-operator
+  end-to-end, view-dataset join SQL, calculated metrics, injection/read-only
+  negatives, authorizer-hook and T-02 checks.
+
+**Key decisions:**
+- Placeholder style is PostgreSQL numbered ($1..$n) with a parallel binds array —
+  Q-04's executor can run it directly via `exec_query(sql, name, binds)`.
+- Dimension filters → WHERE, metric filters → HAVING (a metric aggregates, so it
+  can only filter grouped results); placeholder numbering is continuous across
+  both clauses.
+- `contains` is case-insensitive (ILIKE) with `!` as the LIKE escape character,
+  so a user's `%`/`_`/`!` match literally.
+- Temporal values keep the Q-01/Q-03 split: the Validator accepts any non-empty
+  string; the builder types the placeholder (::date/::timestamp) and an
+  unparseable string fails safely at execution (recorded by Q-04).
+- Defense in depth added beyond the Validator: `:empty_query` (no dimensions and
+  no metrics), `:invalid_sort_direction`, `:unsupported_aggregation`,
+  `:ambiguous_field` (a field name present in several source tables of a view
+  dataset), `:invalid_metric_expression`, `:unknown_field` for a non-identifier
+  column name. No previously shipped interface changed; the authorizer hook
+  (Q-02 AC 3) stays in the path for every referenced field, so Q-04 only has to
+  pass the Pundit-backed authorizer.
+
+**Deviations from the contract:** none. All four changed files are inside the
+item's allowed-files list. No new gems, no migrations, no cop changes.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/query_engine` → exit 0, 104 examples, 0
+  failures (72 pre-existing Q-01/Q-02 + 32 new).
+- `bundle exec rspec` → exit 0, 1007 examples, 0 failures (baseline 975 at
+  fb66ac6, Q-02's green state: +32 net new; no pre-existing failures introduced
+  or masked).
+- `bundle exec rubocop` → exit 0, 211 files, no offenses.
+- `bundle exec brakeman` → exit 0 (pre-existing medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table`, baseline 23aa9e3, unchanged).
+- `bundle exec bundler-audit check` → exit 0, no vulnerabilities.
+- No migrations in this item; `db:migrate` state unchanged. No new gems.
+
+**Spec coverage per acceptance criterion:**
+- AC 1 (§11.2 example parameterized, expected shape): full-SQL snapshot of the
+  §11.2-shaped definition — dimensions grouped, metric aggregated, filter bound,
+  sort/limit applied; view-dataset variant with join aliases; calculated metrics
+  rendered with their dependency aggregates.
+- AC 2 (every §11.3 operator, escaped): per-operator matrix in the filter builder
+  spec (12 operators, offset numbering, contains quote/wildcard escaping,
+  in/between lists) plus end-to-end per-operator assertions through the builder.
+- AC 3 (no client identifier in SQL): hostile field/dataset names raise stable
+  codes instead of becoming SQL; hostile filter values stay in the binds; all
+  identifiers in the snapshots resolve to metadata names.
+- AC 4 (read-only by construction): built SQL always matches /\ASELECT\b/ and
+  contains no mutation keywords or statement separators even for hostile
+  payloads.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access (root uses
+  `auth_socket`, error 1698; no passwordless sudo; user `diego` has no MySQL
+  account) — re-verified this run; must complete before any MySQL ingestion path.
+- Q-04 (Executor) is next in §7 order: it consumes `{sql, binds}` from
+  `SqlBuilder.build`, must run on a read-only analytics connection with statement
+  timeout and row limit, normalize typed results, record `QueryExecution` rows,
+  and pass the Pundit-backed authorizer into the resolvers/builder.
+- A sort entry referencing a metric in a query with no metrics selected and no
+  GROUP BY produces invalid SQL at execution time (aggregate in ORDER BY without
+  grouping); it fails safely as a recorded execution error. If reports need it,
+  the Validator (Q-01) can reject that combination later — not changed in this
+  item.
