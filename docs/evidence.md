@@ -3901,3 +3901,132 @@ no-JavaScript Apply button.
 - The filter form auto-submits on every change event; a debounced text-input
   submit can be added later if typing feels eager (the Apply button always
   works).
+
+## R-08 — CSV export with injection protection (2026-12-24)
+
+**What was implemented:** `POST /reports/:id/export` (plan §15) plus
+`ExportReportJob`. The endpoint re-validates the stored definition through
+Q-01, executes through the unchanged Q-04 engine path (which re-checks
+dataset authorization and records the execution with report_id — the same
+gate as the run endpoint, `run?`, Analyst+), and streams a sanitized CSV
+attachment. A result truncated at the inline cap (`EXPORT_INLINE_MAX_ROWS`,
+default 5,000) is not generated in the web request: the first POST enqueues
+`ExportReportJob` and flashes a notice; the job re-resolves the
+organization and user server-side (T-02 rule), re-validates, re-executes
+with the export cap (`EXPORT_MAX_ROWS`, default 100,000) and a bounded
+longer statement timeout (`EXPORT_STATEMENT_TIMEOUT_MS`, default 30s),
+writes the sanitized CSV atomically (partial file renamed into place) to
+`tmp/exports/report-<id>-user-<uid>.csv`, and the next POST of the same
+user for the same report streams that ready file and deletes it (the
+item's "temp file (cleaned)" contract). The path is derived from
+server-side ids only. Formula-injection protection (plan §20.4): every
+cell — headers included — whose string value starts with `= + - @`, tab or
+CR is prefixed with an apostrophe; non-string values pass through; the csv
+gem quotes/escapes with a forced RFC 4180 `\r\n` row separator. The
+sanitization/generation exists once, in `Reports::CsvExport`, shared by
+both paths. An empty result exports a header-only CSV (the empty state).
+
+**Changed files and responsibility:**
+- `app/controllers/reports/exports_controller.rb` — the export endpoint:
+  authorization, validation, inline streaming, queued/ready large-export
+  flow, safe error redirect, H-01 audit hook (allowed: exports controller).
+- `app/jobs/export_report_job.rb` — the background half: server-side
+  re-resolution, size caps, atomic temp-file write with partial cleanup,
+  H-01 audit hook (allowed).
+- `app/services/reports/csv_export.rb` — the shared CSV generator +
+  injection sanitizer (see deviations).
+- `config/routes.rb` — `post :export, to: "reports/exports#create"` member
+  route on `resources :reports` (see deviations).
+- `app/views/reports/show.html.erb` — the "Export CSV" button, gated by the
+  same `run?` policy check as "Run report" (see deviations).
+- `spec/services/reports/csv_export_spec.rb` (9), `spec/requests/report_exports_spec.rb`
+  (10), `spec/jobs/export_report_job_spec.rb` (9), `spec/system/report_export_spec.rb`
+  (3) — allowed: specs.
+
+**Deviations from the contract and reasons:**
+1. `app/services/reports/csv_export.rb` is not in the allowed-files list
+   ("export_report_job.rb, exports controller, specs"): the sanitizer is
+   the item's core security control and is consumed by both the controller
+   (inline path) and the job (background path) — a single implementation
+   avoids a duplicated injection rule. No other file outside the list was
+   touched.
+2. `config/routes.rb`: the endpoint must exist per the item's contract;
+   wiring follows the D-05/R-01 precedent (member route on
+   `resources :reports`, controller `Reports::ExportsController`).
+3. `app/views/reports/show.html.erb`: the export button is the item's UI
+   surface (R-08 is UI-facing per the classification table); the button is
+   gated by the existing `run?` policy check — no policy file was changed
+   (export executes the report's query, so it carries the run gate; the
+   Q-04 executor re-checks dataset authorization on every run).
+4. Recorded interface decision: a large export is delivered by repeating
+   the same POST (the controller streams the ready background file and
+   deletes it) instead of adding a GET download route — §15 declares only
+   `POST /reports/:id/export`, so no undeclared endpoint was introduced.
+   The job re-executes the query once more than a hypothetical
+   file-pointer model would need; accepted as the MVP tradeoff.
+5. The audit trail is a structured log line (`[audit] action=report_export
+   ...` ids + row count only) at a single hook point in each path —
+   `AuditEvent`/`Audit::Recorder` are H-01's files and do not exist yet;
+   H-01 replaces these two call sites with recorder calls.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/reports spec/requests/report_exports_spec.rb
+  spec/jobs/export_report_job_spec.rb spec/system/report_export_spec.rb` →
+  exit 0, 26 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 1315 examples, 0 failures
+  (baseline 1289 after R-07; +26, exactly this item's specs).
+- `bundle exec rubocop` → exit 0, 257 files, no offenses (no cop disabled;
+  the new unit spec was restructured to one expectation per example and the
+  system spec's cleanup moved above the examples instead).
+- `bundle exec brakeman` (CI form: `--quiet --no-summary`) → exit 0; the
+  one medium-confidence SQL warning in `app/services/ingestion/schema_manager.rb`
+  is pre-existing (documented since I-03; that file is untouched by this
+  item — no new warnings).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no migrations in this item).
+- Local services verified before editing: `pg_isready` accepting,
+  `redis-cli ping` → PONG.
+- Dependency changes: none (no new gems; `csv` was already a dependency).
+
+**Manual-check steps (UI):**
+1. Preconditions: local PostgreSQL and Redis running; app started
+   (`bin/rails server`) and a Sidekiq worker (`bundle exec sidekiq`); a
+   signed-in Analyst of an organization with a dataset materialized from
+   the connector_items fixture and a report over it (dimensions +
+   metrics defined, dataset active).
+2. Open the report's page. Expected: an "Export CSV" button appears next
+   to "Run report".
+3. Click "Export CSV". Expected: the browser downloads
+   `<report-name>-<id>.csv`; opening it shows the header row and exactly
+   the rows the results table shows (within the report's row limit).
+4. Give the source table a value like `=cmd()` (e.g. update a name cell),
+   re-sync/materialize, run and export again. Expected: the exported cell
+   reads `'=cmd()` (apostrophe prefix), and the row count is unchanged.
+5. Clear the report's filters so the query returns no rows and export.
+   Expected: the CSV contains only the header row.
+6. Point the report at a dataset whose result exceeds 5,000 rows (or set
+   `EXPORT_INLINE_MAX_ROWS=10` and restart) and click "Export CSV".
+   Expected: no download; the page shows the notice "…is being generated…";
+   once the Sidekiq worker has processed the job, clicking "Export CSV"
+   again downloads the capped CSV and `tmp/exports/` no longer holds the
+   file for that report/user pair.
+7. Sign in as a Viewer of the same organization and open the report.
+   Expected: no "Export CSV" button; POSTing the export URL directly
+   redirects with the authorization alert and no file is produced.
+8. As an Analyst of organization A, POST the export URL of organization
+   B's report. Expected: 404.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains the first unchecked §7 item — blocked on
+  local MySQL admin access (root is auth_socket-only; sudo needs the
+  user's password); the owner question was declined again this run. Must
+  complete before any MySQL ingestion path (I-04+ for mysql sources).
+- H-01 replaces the two `[audit]` log-line hooks (controller inline/ready
+  paths and the job) with `Audit::Recorder` calls; the hook points are
+  `Reports::ExportsController#record_export_audit` and
+  `ExportReportJob#record_export_audit`.
+- The ready-file delivery reads the whole CSV into memory before
+  `send_data` (bounded by `EXPORT_MAX_ROWS`); if owners raise the cap
+  significantly, switch to streaming (`response.stream` or X-Accel-Redirect).
+- H-03 may want a throttle on the export endpoint (it executes a query per
+  POST, like `run`).

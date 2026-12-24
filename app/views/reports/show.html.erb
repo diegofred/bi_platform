@@ -66,6 +66,10 @@
 
 <% if policy(@report).run? %>
   <p><%= button_to "Run report", run_report_path(@report), method: :post %></p>
+  <%# R-08 — the CSV export surface: the same Analyst+ gate as run (an
+      export executes the report's query). A large result is queued by the
+      first click and the repeat click downloads the generated file. %>
+  <p><%= button_to "Export CSV", export_report_path(@report), method: :post %></p>
 <% end %>
 <% if policy(@report).update? %>
   <p><%= link_to "Edit", edit_report_path(@report) %></p>

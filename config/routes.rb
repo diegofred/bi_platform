@@ -31,10 +31,12 @@ Rails.application.routes.draw do
   end
   # R-01 — the persisted, executable analysis unit: CRUD per §15 plus the
   # run endpoint executing the stored definition through the Q-06 engine
-  # path (export lands with R-08).
+  # path, plus the R-08 CSV export (§15): the export flow lives in its own
+  # controller (Reports::ExportsController).
   resources :reports do
     member do
       post :run
+      post :export, to: "reports/exports#create"
     end
   end
   # R-05 — the dashboard data model's CRUD surface per §15 plus the

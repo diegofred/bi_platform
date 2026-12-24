@@ -1253,7 +1253,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] R-05 — Dashboard/Widget models + layout validation.
 - [x] R-06 — Dashboard Builder UI + read mode.
 - [x] R-07 — Global filters with explicit mapping.
-- [ ] R-08 — CSV export with injection protection.
+- [x] R-08 — CSV export with injection protection.
 - [ ] H-01 — Audit events.
 - [ ] H-02 — Observability baseline.
 - [ ] H-03 — Rate limiting + payload limits.
