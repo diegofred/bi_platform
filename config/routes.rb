@@ -25,6 +25,9 @@ Rails.application.routes.draw do
     resources :metrics, only: %i[index create update destroy]
     # S-05 — relationship management for the modeling UI (S-03 model).
     resources :dataset_relationships, only: %i[create destroy]
+    # Q-06 — the engine's HTTP boundary: run a validated definition against
+    # this dataset (R-02 preview, R-06 widgets consume it).
+    resources :queries, only: %i[ create ], controller: "datasets/queries"
   end
   # I-06 — CSV upload for csv-adapter sources (file ingestion is never
   # processed in-request; the controller only validates, stores and enqueues).

@@ -1245,7 +1245,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] Q-03 — Filter builder + parameterized SQL builder.
 - [x] Q-04 — Executor: limits, timeout, recording.
 - [x] Q-05 — Query cache + invalidation.
-- [ ] Q-06 — Query API endpoints.
+- [x] Q-06 — Query API endpoints.
 - [ ] R-01 — Report model, CRUD, run.
 - [ ] R-02 — Report Builder UI.
 - [ ] R-03 — ECharts layer: table + KPI.

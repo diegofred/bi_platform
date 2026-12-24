@@ -2897,3 +2897,104 @@ nothing but ids, digests and normalized results is stored or logged.
   suite; verified identical on the baseline commit.
 - Q-06 (query API endpoints) is next in §7 order; it consumes
   `Executor.execute_definition` and inherits the cache transparently.
+
+## Q-06 — Query API endpoints (2026-12-24)
+
+**What was implemented:** the Query Engine's HTTP boundary — a dataset-scoped
+run endpoint `POST /datasets/:dataset_id/queries` (`Datasets::QueriesController#create`)
+per §15 conventions. The controller holds no engine logic: it authorizes the
+dataset via Pundit (`DatasetPolicy#show?`, Analyst+; Viewer denied), bounds the
+payload, validates the definition through the Q-01 validator, enforces the
+dataset-scoped contract (the definition's `dataset` slug must match the URL
+dataset), and delegates execution to `Executor.execute_definition` with the
+Q-04 `PolicyAuthorizer` (authorization is enforced again inside the engine).
+Responses carry the Q-04 normalized result (columns/rows/row_count/truncated/
+duration_ms) plus the execution record's safe attributes (id, cache_hit).
+Error contract (§15.2: stable code + safe message, consistent
+`{ error: { code, message } }` shape): 400 `missing_query`, 403 `forbidden` /
+`dataset_not_authorized`, 409 `dataset_stale` / `dataset_not_materialized`,
+413 `payload_too_large`, 422 `invalid_query` (with per-issue `details`) /
+`dataset_mismatch` / `query_timeout` / `query_failed` / `connection_failed`,
+429 `rate_limited`. No SQL text, identifiers or credentials reach any response.
+
+**Changed files and responsibility:**
+- `app/controllers/datasets/queries_controller.rb` — the endpoint: authorize,
+  payload bound, validate, delegate, map errors, rate-limit hook.
+- `config/routes.rb` — `resources :queries, only: %i[ create ]` nested under
+  `resources :datasets` (dataset-scoped per the item's contract).
+- `spec/requests/queries_spec.rb` — request specs against the real local
+  PostgreSQL (same S-04-shape fixture as the Q-04 executor specs): happy path,
+  execution recording, Q-05 cache hit, validator error matrix, missing query,
+  413, role/tenant negatives (§19.2 case 1 same-slug check), stale /
+  not-materialized 409s, and the 429 throttle.
+
+**Deviations from the contract and reasons:**
+1. **Controller placement:** the contract allows "queries_controller.rb (or
+   datasets/queries nesting)"; the nested `Datasets::QueriesController` was
+   chosen because the endpoint is dataset-scoped and the tenant lookup
+   (`Current.organization.datasets.find(params[:dataset_id])`) then yields a
+   plain 404 for foreign datasets (T-02 rule).
+2. **Rate-limit hook (AC 4):** implemented as an explicit `before_action`
+   counting per-IP in `Rails.cache` with env-configurable defaults
+   (`QUERY_RATE_LIMIT`, `QUERY_RATE_WINDOW_SECONDS`; 120/min) instead of the
+   Rails built-in `rate_limit` macro — the macro captures the cache store at
+   class-definition time (the null store in test), which makes the hook
+   untestable and inert in every environment sharing that store. The explicit
+   hook is real in dev/production (memory/Redis stores) and provable in specs
+   by swapping in a memory store. H-03 adds the full rack-attack layer with
+   per-org concurrency caps on top of this hook.
+3. **Pagination:** "where applicable" — not applicable: the endpoint returns a
+   single bounded result set; the row cap is the executor's hard `max_rows`
+   (database-side) and the definition's own `limit` (§11.4), both flagged via
+   `truncated`. No list endpoint exists to paginate.
+4. **`dataset_mismatch` guard added:** a definition whose `dataset` slug
+   differs from the URL dataset is rejected with a stable code — the
+   dataset-scoped contract would otherwise be silently bypassable by pointing
+   the payload at a different dataset of the same organization.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/requests/queries_spec.rb` → exit 0, 15 examples,
+  0 failures.
+- `bundle exec rspec` (full suite) → exit 0, 1065 examples, 0 failures
+  (baseline 1050 after Q-05; +15).
+- `bundle exec rubocop` → exit 0, 224 files, no offenses (one
+  `Layout/SpaceInsideArrayLiteralBrackets` offense in the new routes line
+  fixed during the run; no cop disabled).
+- `bundle exec brakeman` → exit 0; 1 security warning, verified identical at
+  the baseline commit (`git stash` re-run): the pre-existing I-03 dynamic-DDL
+  warning at `app/services/ingestion/schema_manager.rb:102`. No new warnings
+  from Q-06.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- Interface changes: new public route `POST /datasets/:dataset_id/queries`
+  (declared by this item). Permission changes: 0 (uses the existing
+  `DatasetPolicy#show?` role matrix). Dependency changes: none.
+
+**Manual-check steps (reproducible without reading code):**
+1. Preconditions: app bootstrapped (`bin/rails db:prepare`), local PostgreSQL
+   and Redis running, web server started (`bin/rails server`); sign in as an
+   Analyst of an organization that owns a materialized dataset with at least
+   one dimension and one metric.
+2. `curl -b cookies.txt -H "Content-Type: application/json" -d '{"query":{"dataset":"<slug>","dimensions":["<dim>"],"metrics":["<metric>"]}}' http://localhost:3000/datasets/<id>/queries`
+   → HTTP 200 with `columns`, `rows`, `row_count`, `truncated: false`,
+   `duration_ms`, `cache_hit`; repeating the same request shows
+   `cache_hit: true`.
+3. Send a definition with an unknown metric name → HTTP 422 with
+   `error.code = "invalid_query"` and a `details` entry `unknown_field`; the
+   message names no tables or SQL.
+4. Send a payload larger than 64 KiB → HTTP 413 with
+   `error.code = "payload_too_large"`.
+5. Sign in as a Viewer and repeat step 2 → HTTP 403 with
+   `error.code = "forbidden"`.
+6. Use the dataset id of another organization (same URL shape) → HTTP 404.
+7. Make 121 requests within one minute from the same IP → the last ones
+   return HTTP 429 with `error.code = "rate_limited"`.
+
+**Open items / follow-ups:**
+- R-01 (Report model, CRUD, run) is next in §7 order; its `POST /reports/:id/run`
+  reuses this endpoint's engine path and records `report_id` on the execution.
+- H-03 replaces/extends the per-IP hook with rack-attack throttles and per-org
+  concurrency caps (env-configurable documented defaults).
+- D-04 (MySQL connector) remains blocked on local MySQL admin access (root is
+  `auth_socket`-only, error 1698; no passwordless sudo; user `diego` has no
+  MySQL account) — re-verified this run and skipped with that reason.
