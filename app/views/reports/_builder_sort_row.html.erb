@@ -1,0 +1,15 @@
+<%# R-02 — one sort row of the visual builder: the field select offers only
+    the selected dataset's dimensions and active metrics (AC 3); direction
+    is restricted to the engine's asc/desc. Without JavaScript the Remove
+    button submits builder_op=remove_sort:<index>; with it the Stimulus
+    controller removes the row in place. %>
+<div class="builder-row" data-builder-row>
+  <%= select_tag "report[builder_sorts][#{index}][field]",
+                 options_for_select(builder_field_options(dataset), sort["field"]),
+                 include_blank: "Field", id: "builder_sort_#{index}_field" %>
+  <%= select_tag "report[builder_sorts][#{index}][direction]",
+                 options_for_select(QueryEngine::Validator::SORT_DIRECTIONS, sort["direction"] || "asc"),
+                 id: "builder_sort_#{index}_direction" %>
+  <%= button_tag "Remove", type: "submit", name: "builder_op", value: "remove_sort:#{index}",
+                 formnovalidate: true, data: { action: "report-builder#removeRow" } %>
+</div>

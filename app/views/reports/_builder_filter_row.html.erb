@@ -1,0 +1,17 @@
+<%# R-02 — one filter row of the visual builder: the field select offers
+    only the selected dataset's dimensions and active metrics (AC 3), the
+    operator select only the §11.3 allowlist. Without JavaScript the Remove
+    button submits builder_op=remove_filter:<index>; with it the Stimulus
+    controller removes the row in place. %>
+<div class="builder-row" data-builder-row>
+  <%= select_tag "report[builder_filters][#{index}][field]",
+                 options_for_select(builder_field_options(dataset), filter["field"]),
+                 include_blank: "Field", id: "builder_filter_#{index}_field" %>
+  <%= select_tag "report[builder_filters][#{index}][operator]",
+                 options_for_select(QueryEngine::Validator::OPERATORS, filter["operator"] || "equals"),
+                 id: "builder_filter_#{index}_operator" %>
+  <%= text_field_tag "report[builder_filters][#{index}][value]", filter["value"],
+                     placeholder: "Value", id: "builder_filter_#{index}_value" %>
+  <%= button_tag "Remove", type: "submit", name: "builder_op", value: "remove_filter:#{index}",
+                 formnovalidate: true, data: { action: "report-builder#removeRow" } %>
+</div>

@@ -1,4 +1,13 @@
-<%= form_with model: report do |form| %>
+<%# R-02 — the visual report builder: dataset, dimensions, metrics, filters
+    (§11.3 operators), sort and limit, with a preview of the current
+    definition. No SQL input anywhere: the definition is assembled
+    server-side from the staged builder state and re-validated against the
+    Q-01 engine metadata on save. Every builder button is a plain form
+    round trip that also works without JavaScript; the Stimulus controller
+    (report_builder_controller.js) replaces the round trips with client-side
+    swaps and a live preview through the Q-06 endpoint. %>
+<%= form_with model: report, data: { controller: "report-builder" } do |form| %>
+  <%= form.hidden_field :builder_form, value: "1" %>
   <% if report.errors.any? %>
     <ul>
       <% report.errors.full_messages.each do |message| %>
@@ -17,22 +26,134 @@
   </div>
   <div>
     <%= form.label :dataset_id, "Dataset" %>
-    <%= form.collection_select :dataset_id, @datasets, :id, :name, prompt: "Select a dataset" %>
+    <%= form.collection_select :dataset_id, @datasets, :id, :name,
+                               { prompt: "Select a dataset" },
+                               data: { report_builder_target: "datasetSelect",
+                                       action: "change->report-builder#datasetChanged" } %>
+    <%= form.button "Show fields", name: "builder_op", value: "apply_dataset",
+                    formnovalidate: true, data: { action: "report-builder#applyDataset" } %>
   </div>
+  <% if @datasets.empty? %>
+    <p class="builder-no-datasets">No datasets available yet. Create a dataset first.</p>
+  <% end %>
   <div>
     <%= form.label :visualization_type, "Visualization" %>
     <%= form.select :visualization_type, Report::VISUALIZATION_TYPES,
                     selected: report.visualization_type %>
   </div>
-  <%# R-01 — the definition arrives as JSON for API/advanced callers; R-02
-      replaces this input with the visual builder. The definition is
-      validated against the Q-01 engine metadata on save, so no SQL and no
-      unknown field ever reaches the engine. %>
+
+  <%# Field metadata for the Stimulus controller: per-dataset dimensions and
+      active metrics plus the §11.3 operator allowlist, single-sourced
+      server-side. Metadata only — no query results, no secrets. %>
+  <%= tag.script(type: "application/json", data: { report_builder_target: "fieldMetadata" }) do
+        builder_metadata.to_json
+      end %>
+
+  <% picker_dataset = @datasets.find { |dataset| dataset.id.to_s == @builder_state[:dataset_id].to_s } %>
+  <fieldset data-report-builder-target="fieldPicker">
+    <legend>Fields</legend>
+    <% if picker_dataset.nil? %>
+      <p class="builder-empty-fields">Select a dataset to pick its dimensions and metrics.</p>
+    <% else %>
+      <div class="builder-dimensions">
+        <h3>Dimensions</h3>
+        <% picker_dataset.dimensions.order(:name).each do |dimension| %>
+          <div>
+            <%= check_box_tag "report[builder_dimensions][]", dimension.name,
+                              @builder_state[:dimensions].include?(dimension.name),
+                              id: "builder_dimension_#{dimension.id}" %>
+            <%= label_tag "builder_dimension_#{dimension.id}", dimension.name %>
+          </div>
+        <% end %>
+      </div>
+      <div class="builder-metrics">
+        <h3>Metrics</h3>
+        <% picker_dataset.metrics.active.order(:name).each do |metric| %>
+          <div>
+            <%= check_box_tag "report[builder_metrics][]", metric.name,
+                              @builder_state[:metrics].include?(metric.name),
+                              id: "builder_metric_#{metric.id}" %>
+            <%= label_tag "builder_metric_#{metric.id}", metric.name %>
+          </div>
+        <% end %>
+      </div>
+    <% end %>
+  </fieldset>
+
+  <fieldset>
+    <legend>Filters</legend>
+    <div data-report-builder-target="filterRows"
+         data-filter-count="<%= @builder_state[:filters].size %>">
+      <% @builder_state[:filters].each_with_index do |filter, index| %>
+        <%= render "builder_filter_row", filter: filter, index: index, dataset: picker_dataset %>
+      <% end %>
+    </div>
+    <%= form.button "Add filter", name: "builder_op", value: "add_filter",
+                    formnovalidate: true, data: { action: "report-builder#addFilter" } %>
+  </fieldset>
+
+  <fieldset>
+    <legend>Sort</legend>
+    <div data-report-builder-target="sortRows"
+         data-sort-count="<%= @builder_state[:sorts].size %>">
+      <% @builder_state[:sorts].each_with_index do |sort, index| %>
+        <%= render "builder_sort_row", sort: sort, index: index, dataset: picker_dataset %>
+      <% end %>
+    </div>
+    <%= form.button "Add sort", name: "builder_op", value: "add_sort",
+                    formnovalidate: true, data: { action: "report-builder#addSort" } %>
+  </fieldset>
+
   <div>
-    <%= form.label :query_definition_json, "Query definition (JSON)" %>
-    <%= form.text_area :query_definition_json, rows: 8,
-                       value: report.query_definition_json_for_form %>
+    <%= label_tag "report_builder_limit", "Row limit" %>
+    <%= number_field_tag "report[builder_limit]", @builder_state[:limit], min: 1,
+                         id: "report_builder_limit" %>
   </div>
+
+  <section id="builder-preview" data-report-builder-target="previewPanel">
+    <h2>Preview</h2>
+    <% if @preview_errors %>
+      <ul class="builder-preview-errors">
+        <% @preview_errors.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    <% elsif @preview_error %>
+      <p class="builder-preview-error"><%= @preview_error %></p>
+    <% elsif @preview_result %>
+      <p>
+        <%= @preview_result.row_count %> rows
+        (<%= @preview_result.duration_ms %> ms<%= ", truncated" if @preview_result.truncated %>)
+      </p>
+      <% if @preview_result.rows.empty? %>
+        <p class="empty-results">The query returned no rows.</p>
+      <% else %>
+        <table class="report-results">
+          <thead>
+            <tr>
+              <% @preview_result.columns.each do |column| %>
+                <th><%= column["name"] %></th>
+              <% end %>
+            </tr>
+          </thead>
+          <tbody>
+            <% @preview_result.rows.each do |row| %>
+              <tr>
+                <% row.each do |value| %>
+                  <td><%= value %></td>
+                <% end %>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% end %>
+    <% else %>
+      <p class="not-previewed">Run a preview to see the results of the current definition.</p>
+    <% end %>
+  </section>
+
+  <%= form.button "Preview", name: "builder_op", value: "preview",
+                  formnovalidate: true, data: { action: "report-builder#preview" } %>
 
   <div>
     <%= form.submit %>

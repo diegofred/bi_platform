@@ -3128,3 +3128,107 @@ under `report_id`. Reports are runnable independently of dashboards.
   (root is `auth_socket`-only, error 1698; no passwordless sudo; user
   `diego` has no MySQL account) — re-verified this run and skipped with
   that reason.
+
+## R-02 — Report Builder UI (2026-12-24)
+
+**Implemented:** the visual report builder on the report form — dataset picker,
+per-dataset dimension/metric checkboxes, filter rows over the §11.3 operator
+allowlist, sort rows (asc/desc), row limit, and a preview of the current
+definition. The JSON definition textarea is gone from the HTML form (the API
+JSON path in `assign_form_attributes` is preserved for non-builder callers).
+No SQL input anywhere: the definition is assembled server-side from the staged
+builder state and re-validated against the Q-01 engine metadata on every save.
+
+**Changed files and responsibility:**
+- `app/views/reports/_form.html.erb` — the builder form: dataset select +
+  "Show fields", field picker (only the selected dataset's dimensions and
+  active metrics), filter/sort rows, limit, preview panel, save.
+- `app/views/reports/_builder_filter_row.html.erb`,
+  `app/views/reports/_builder_sort_row.html.erb` — one filter/sort row each
+  (field select limited to the selected dataset's fields; operator select
+  limited to `QueryEngine::Validator::OPERATORS`).
+- `app/javascript/controllers/report_builder_controller.js` — Stimulus
+  enhancement: client-side field swap on dataset change (from embedded
+  metadata), in-place add/remove of filter/sort rows, live preview via fetch
+  to the Q-06 endpoint (`POST /datasets/:id/queries`) with a fallback to the
+  server-rendered preview round trip. All interpolated strings are escaped;
+  the assembled definition is re-validated/re-authorized server-side.
+- `app/controllers/reports_controller.rb` — **deviation from the allowed-files
+  list** (views + JS + system specs): the builder needs a server boundary.
+  Adds (a) builder staging: `builder_op` round trips (apply_dataset /
+  add_filter / remove_filter:N / add_sort / remove_sort:N / preview) re-render
+  the form without saving; (b) definition assembly from the staged state
+  (string form values coerced to numbers/arrays so the Q-01 validator's typed
+  checks apply; the validator still re-checks everything and Q-03 binds
+  values as parameters); (c) the server-rendered preview path running the
+  exact Q-06 engine path (Validator → Executor with PolicyAuthorizer), so
+  preview errors are the same safe, actionable messages; (d) strong params
+  for the builder fields; (e) `helper_method`s for the field metadata and
+  field options. No routes changes (preview rides create/update), no
+  migrations, no new gems, no interface/permission changes to prior items
+  (the R-01 request specs pass unmodified).
+
+**Validation (exact commands, exit codes, counts):**
+- Local services before editing: `pg_isready` → accepting; `redis-cli ping` →
+  PONG. (D-04 remains first unchecked in §7 but stays blocked on local MySQL
+  admin access — root is `auth_socket`-only, sudo needs the user's password;
+  the credential-file inspection was declined this run — so it was skipped
+  with that reason and R-02 was taken; no MySQL-path work was started.)
+- `bundle exec rspec spec/system/report_builder_spec.rb` → exit 0, 9 examples,
+  0 failures.
+- `bundle exec rspec` (full suite) → exit 0, **1123 examples, 0 failures**
+  (9 new; the pre-existing 1114 from the R-01 baseline all pass unmodified —
+  no spec weakened or deleted).
+- `bundle exec rubocop` → exit 0, 232 files, no offenses.
+- `bundle exec brakeman` → exit 0; the only warning is the pre-existing
+  medium-confidence SQL note at `Ingestion::SchemaManager#create_staging_table`
+  (present at baseline 23aa9e3, recorded since I-03 — unchanged).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+
+**Manual-check steps (no JavaScript required anywhere; with JS the same
+buttons act in place and the preview runs live through Q-06):**
+1. Sign in as an Analyst of an organization with a materialized, active
+   dataset that has dimensions and metrics. Open `Reports → New report`.
+   Expected: the form shows name/description, a Dataset select, a
+   Visualization select and "Select a dataset to pick its dimensions and
+   metrics." — no JSON/SQL input of any kind.
+2. Select the dataset and click `Show fields`. Expected: only that dataset's
+   dimensions and metrics appear as checkboxes; another dataset's fields do
+   not appear anywhere in the picker.
+3. Check one dimension and one metric, click `Add filter`, pick a field and
+   operator from the §11.3 list, type a value; click `Add sort`, pick a field
+   and direction; set a row limit. Click `Preview`. Expected: the preview
+   panel shows the row count, duration and result table for the current
+   definition (or "The query returned no rows." for an empty result).
+4. Enter a filter value of the wrong type (e.g. letters on a metric) and
+   click `Preview`. Expected: an actionable message such as "expects a
+   number" — never SQL or database internals.
+5. Click `Preview` with no dataset selected. Expected: "Select a dataset to
+   preview."
+6. Fill in a name and click `Create Report`. Expected: redirect to the report
+   page; the stored definition matches the built one; `Created by` shows the
+   signed-in user.
+7. Open `Edit` on the report. Expected: the builder pre-selects the saved
+   dimensions/metrics and re-renders the saved filter/sort/limit rows. Change
+   a selection, click `Preview` (re-runs), then `Update Report`. Expected:
+   save succeeds and `Updated by` shows the editing user.
+8. Save an invalid definition from the builder (e.g. the wrong-type filter
+   value). Expected: the form re-renders with the validator's message and the
+   stored definition is unchanged.
+9. Sign in as a Viewer and open `/reports`. Expected: no `New report` link;
+   visiting `/reports/new` directly redirects away (server-side denial).
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access — must
+  complete before any MySQL ingestion path (I-04+ for mysql sources).
+- Pre-existing brakeman medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table` (baseline 23aa9e3) — owner
+  follow-up as recorded in I-03..I-05.
+- The live-preview fetch path (Stimulus) is code-reviewed but not exercised
+  by the system specs (rack_test driver runs without JavaScript); the
+  server-rendered preview path it falls back to is fully covered. A JS-driver
+  system spec is a candidate for H-04/H-07.
+- R-03 (ECharts table + KPI) is next in §7 order and renders on top of the
+  run surface; the builder's Visualization select already carries the
+  allowlist.
