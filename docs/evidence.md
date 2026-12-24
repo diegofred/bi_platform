@@ -2489,3 +2489,112 @@ permission or dependency changes (no new gems; `json`/stdlib only).
 - The value-type checks bind loosely for date/datetime (string accepted); if the
   owner wants strict format validation at the DSL level, tighten
   `temporal_value_issue` in a follow-up.
+
+## Q-02 — Resolvers: dataset, dimension, metric, relationships/join planning (2026-12-24)
+
+**What was implemented:** The metadata-resolution half of the Query Engine (plan
+§11.1 Dataset/Metric/Dimension/Relationship Resolver, §10.2): four pure, unit-testable
+resolvers that turn a validated definition into the physical query plan — dataset +
+current version + physical target, dimension/metric → physical columns and
+aggregations, and the relationship graph → a query-time join plan limited to
+validated relationships with join-depth/count limits. Resolution raises
+`QueryEngine::ResolutionError` with stable codes (the `Definition::Malformed`
+convention) for the API to surface.
+
+**Changed files and responsibility:**
+- `app/services/query_engine/dataset_resolver.rb` — tenant-scoped dataset resolution
+  (slug lookup inside the caller's organization only, T-02 rule; `:unknown_dataset`),
+  the current immutable DatasetVersion (`:dataset_has_no_version`), and the physical
+  target: `analytics.ds<id>` for materialized datasets (S-04 convention, name
+  validated through `Ingestion::SchemaManager`) or, for view datasets, the version
+  snapshot's source tables resolved to the organization's own DataTables
+  (`:source_table_missing`, `:ambiguous_source_table`, `:source_table_has_no_columns`,
+  `:dataset_has_no_source_tables`). Also defines `QueryEngine::FieldAuthorizer` and
+  `QueryEngine::ResolutionError` (shared by the resolvers).
+- `app/services/query_engine/dimension_resolver.rb` — dimension name → physical
+  column + declared semantic type + groupable/filterable flags (`:unknown_field`);
+  `resolve_all` enforces the grouping rule (`:field_not_groupable`),
+  `resolve_field` serves filter/sort contexts where a non-groupable but filterable
+  dimension is legitimate.
+- `app/services/query_engine/metric_resolver.rb` — base metric → (column,
+  §10.3-controlled aggregation); calculated metric → validated expression plus the
+  *transitive* resolution of every referenced sibling metric (each dependency ends
+  in a base metric's column+aggregation, so Q-03 never re-parses expression
+  identifiers). Only active metrics resolve (`:unknown_field`); cycle guard
+  (`:circular_metric_reference`) as defense in depth behind the modeling-time
+  ExpressionValidator, whose tokenizer is reused for reference extraction.
+- `app/services/query_engine/relationship_resolver.rb` — the query-time join plan
+  (AC 2): materialized datasets need no joins; view datasets join their source
+  tables pairwise in snapshot order along the organization's active dataset
+  relationships (the recorded S-04/MVP pattern, no join search) — zero candidates →
+  `:unrelatable_datasets`, several → `:ambiguous_join`, key columns missing or
+  type-incompatible → filtered out (DataModeling::RelationshipResolver
+  primitives reused), fan-out traversals refused (recorded S-03 rule), join
+  depth/count bounded by `MAX_JOINS = 5` (`:too_many_joins`, plan §11.4).
+- `spec/services/query_engine/{dataset,dimension,metric,relationship}_resolver_spec.rb`
+  — the spec matrices described below.
+- `.rubocop.yml` — deviation (see below).
+
+**Decisions recorded (within the item's contract):**
+- Resolution is fail-fast (raises `ResolutionError` with a stable code) rather than
+  issue-collecting like Q-01's Validator: resolvers run after validation, so their
+  codes are defense in depth for metadata that changed underneath a validated
+  payload; Q-04/Q-06 rescue and surface the code.
+- The §11.4 join limit is one constant (`MAX_JOINS = 5`): the MVP chain is linear
+  (snapshot order), so join depth equals join count and one limit bounds both.
+- Fan-out refusals surface as `:unrelatable_datasets` (the pair has no usable
+  relationship), matching DatasetBuilder's silent candidate filtering, but with an
+  explicit error at query time.
+- AC 3 permission hook: `QueryEngine::FieldAuthorizer` (default allow-all) is
+  accepted by every resolver (`authorizer:` keyword) and invoked for the dataset,
+  every resolved field (dimensions, metrics, calculated-metric dependencies) and
+  both endpoints of every planned join; denials raise `:dataset_not_authorized` /
+  `:field_not_authorized`. The Q-04 execution path must pass the Pundit-backed
+  authorizer — that enforcement is Q-04's contract.
+- Calculated-metric dependencies are nested (a calculated dependency carries its
+  own dependencies hash); diamond references share resolved nodes.
+
+**Deviations from the contract:** one. `.rubocop.yml` is outside the item's
+allowed-files list: the new resolver specs assert multi-part resolution matrices
+(column/aggregation/join-plan combinations), which tripped
+`RSpec/MultipleExpectations`/`RSpec/ExampleLength`; the repo already scopes those
+two cops off for sibling matrix-style spec dirs (connectors, ingestion,
+data_modeling) with a documented rationale, so the exclusion list was extended to
+`spec/services/query_engine/**/*` with the rationale comment updated. No cop was
+disabled globally.
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/query_engine` → exit 0, 72 examples, 0 failures
+  (32 pre-existing Q-01 + 40 new).
+- `bundle exec rspec` → exit 0, 975 examples, 0 failures (baseline 935 at HEAD,
+  Q-01's green state: +40 net new; no pre-existing failures introduced or masked).
+- `bundle exec rubocop` → exit 0, 207 files, no offenses.
+- `bundle exec brakeman` → exit 0 (pre-existing medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table`, baseline 23aa9e3, unchanged).
+- `bundle exec bundler-audit check` → exit 0, no vulnerabilities.
+- No migrations in this item; `db:migrate` state unchanged. No new gems.
+
+**Spec coverage per acceptance criterion:**
+- AC 1 (§10.1 example resolves to expected physical columns/aggregations): the
+  §10.1 vocabulary (customer/region/transaction_date/product/status;
+  total_revenue=SUM(amount), transaction_count=COUNT(id), average_order=AVG(amount))
+  is resolved to its physical columns, types and aggregations in the dimension and
+  metric resolver specs.
+- AC 2 (join plan only along validated relationships; depth/count limits;
+  unrelatable pair rejected): join plan along a validated relationship, unrelatable
+  → `:unrelatable_datasets`, ambiguous → `:ambiguous_join`, fan-out refused,
+  type-incompatible keys filtered, `MAX_JOINS` boundary (5 joins accepted, 6
+  rejected), materialized/single-table targets need no joins.
+- AC 3 (field-level permission hook): authorizer invoked per dataset/field/dependency
+  and for join endpoints; denials raise the stable codes (specs in all four files).
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access (root uses
+  `auth_socket`, error 1698; no passwordless sudo; user `diego` has no MySQL
+  account) — re-verified this run; must complete before any MySQL ingestion path.
+- Q-03 (Filter builder + parameterized SQL builder) is next in §7 order; it consumes
+  the resolver outputs (physical target, join steps, resolved dimensions/metrics)
+  and must keep the authorizer hook in the path for Q-04 to enforce.
+- The resolver API is class-level and stateless; if Q-03 wants a single composed
+  plan object, wrap the four resolvers there (no changes to this item's files
+  required).
