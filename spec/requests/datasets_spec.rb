@@ -150,6 +150,41 @@ RSpec.describe "Datasets", type: :request do
     end
   end
 
+  describe "materialization on save (S-04 recorded default)" do
+    it "enqueues MaterializeDatasetJob on create with source tables" do
+      expect { post datasets_path, params: { dataset: { name: "Sales",
+                                                        definition_json: { source_tables: [ table.id ] }.to_json } } }
+        .to have_enqueued_job(MaterializeDatasetJob)
+    end
+
+    it "does not enqueue for a definition without source tables" do
+      expect { post datasets_path, params: { dataset: { name: "Empty" } } }
+        .not_to have_enqueued_job(MaterializeDatasetJob)
+    end
+
+    it "enqueues re-materialization when the definition changes" do
+      dataset = create(:dataset, organization: organization, name: "Sales")
+
+      expect { patch dataset_path(dataset),
+                     params: { dataset: { definition_json: { source_tables: [ table.id ] }.to_json } } }
+        .to have_enqueued_job(MaterializeDatasetJob)
+    end
+
+    it "does not enqueue when only the description changes" do
+      dataset = create(:dataset, organization: organization, name: "Sales")
+
+      expect { patch dataset_path(dataset), params: { dataset: { description: "text" } } }
+        .not_to have_enqueued_job(MaterializeDatasetJob)
+    end
+
+    it "does not enqueue for a view dataset" do
+      expect { post datasets_path, params: { dataset: { name: "Live",
+                                                        materialization_strategy: "view",
+                                                        definition_json: { source_tables: [ table.id ] }.to_json } } }
+        .not_to have_enqueued_job(MaterializeDatasetJob)
+    end
+  end
+
   describe "DELETE /datasets/:id" do
     it "deletes the dataset and its versions" do
       dataset = create(:dataset, organization: organization)

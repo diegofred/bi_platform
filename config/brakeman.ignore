@@ -22,6 +22,52 @@
         915
       ],
       "note": "T-03: permit(:role) is intentional — role is constrained by the Membership enum allowlist (validate: true), so an attacker-supplied role can never take effect. Permitting :role is the strong-params convention of plan §15.2; suppressing the heuristic is safer than bypassing strong params."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "a21dfe322946b9a8201aeb7ba53734c6da98f15b5ca7b977935a55c9ff9ddd4b",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/data_modeling/dataset_builder.rb",
+      "line": 233,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "connection.execute(\"INSERT INTO #{connection.quote_table_name(staging)} (#{columns.map do\n validate_identifier!(column[\"name\"])\n end.map do\n connection.quote_column_name(name)\n end.join(\", \")}) #{select_sql(tables, plans)}\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "DataModeling::DatasetBuilder",
+        "method": "load_staging!"
+      },
+      "user_input": "columns.map do\n validate_identifier!(column[\"name\"])\n end.map do\n connection.quote_column_name(name)\n end.join(\", \")",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "S-04: every interpolated identifier is a schema-snapshot column name that passes Ingestion::SchemaManager.validate_identifier! (unquoted PostgreSQL identifier shape, the same allowlist the connectors and the I-03 storage layer enforce) and is then adapter-quoted with connection.quote_column_name. DDL/INSERT...SELECT cannot be parameterized; the values never reach the SQL — only validated, quoted identifiers do. Same false-positive class as the recorded I-03 baseline warning at Ingestion::SchemaManager#create_staging_table."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "bb6dd9e69a953c609e7ba75a2fe14642cf638f710edb135de96aabbfdbf3fa03",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/data_modeling/dataset_builder.rb",
+      "line": 221,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "connection.execute(\"CREATE TABLE #{connection.quote_table_name(staging_table_name(version))} (#{columns.map do\n \n end.join(\", \")})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "DataModeling::DatasetBuilder",
+        "method": "create_staging_table!"
+      },
+      "user_input": "columns.map do\n \n end.join(\", \")",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "S-04: the staged CREATE TABLE interpolates only (a) the internal staging name staging.ds<id>_v<version>, validated by Ingestion::SchemaManager.validate_qualified_name! and adapter-quoted, and (b) column definitions whose names pass validate_identifier! + quote_column_name and whose types come from the closed SchemaManager TYPE_MAP (pg_type falls back to text for anything unknown). No caller-supplied string reaches the statement unvalidated; same false-positive class as the recorded I-03 baseline warning."
     }
   ],
   "used_fingerprints": [],

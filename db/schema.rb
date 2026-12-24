@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_010000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_020001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -50,6 +50,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_010000) do
     t.index ["data_source_id", "table_name"], name: "index_data_tables_on_data_source_and_table_name", unique: true
     t.index ["data_source_id"], name: "index_data_tables_on_data_source_id"
     t.index ["organization_id"], name: "index_data_tables_on_organization_id"
+  end
+
+  create_table "dataset_materializations", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "dataset_id", null: false
+    t.integer "dataset_version", null: false
+    t.string "status", default: "running", null: false
+    t.integer "records_written"
+    t.text "error"
+    t.datetime "started_at"
+    t.datetime "completed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["dataset_id", "created_at"], name: "index_dataset_materializations_on_dataset_and_time"
+    t.index ["dataset_id"], name: "index_dataset_materializations_on_dataset_id"
+    t.index ["organization_id"], name: "index_dataset_materializations_on_organization_id"
   end
 
   create_table "dataset_relationships", force: :cascade do |t|
@@ -97,6 +113,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_010000) do
     t.integer "current_version", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "next_refresh_at"
     t.index ["id", "organization_id"], name: "index_datasets_on_id_and_organization_id", unique: true
     t.index ["organization_id", "slug"], name: "index_datasets_on_organization_id_and_slug", unique: true
     t.index ["organization_id"], name: "index_datasets_on_organization_id"
@@ -218,6 +235,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_010000) do
   add_foreign_key "data_sources", "organizations"
   add_foreign_key "data_tables", "data_sources"
   add_foreign_key "data_tables", "organizations"
+  add_foreign_key "dataset_materializations", "datasets"
+  add_foreign_key "dataset_materializations", "organizations"
   add_foreign_key "dataset_relationships", "datasets"
   add_foreign_key "dataset_relationships", "datasets", column: "related_dataset_id"
   add_foreign_key "dataset_relationships", "datasets", column: ["dataset_id", "organization_id"], primary_key: ["id", "organization_id"], name: "fk_dataset_relationships_source_same_org"

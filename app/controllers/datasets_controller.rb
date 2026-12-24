@@ -32,6 +32,7 @@ class DatasetsController < ApplicationController
     @dataset.created_by = Current.user
 
     if assign_form_attributes(@dataset) && @dataset.save
+      enqueue_materialization(@dataset, on_create: true)
       redirect_to dataset_path(@dataset),
                   notice: "Dataset \"#{@dataset.name}\" created."
     else
@@ -48,6 +49,7 @@ class DatasetsController < ApplicationController
     @dataset.created_by = Current.user
 
     if assign_form_attributes(@dataset) && @dataset.save
+      enqueue_materialization(@dataset, on_create: false)
       redirect_to dataset_path(@dataset), notice: "Dataset updated."
     else
       render :edit, status: :unprocessable_entity
@@ -86,5 +88,19 @@ class DatasetsController < ApplicationController
     rescue JSON::ParserError
       dataset.errors.add(:base, "Definition must be valid JSON.")
       false
+    end
+
+    # S-04 recorded default — materialized table on dataset save: a dataset
+    # with the materialized_table strategy and source tables in its
+    # definition is materialized on create and re-materialized after a
+    # definition change by MaterializeDatasetJob. A definition without
+    # source tables has nothing to materialize, and view datasets are
+    # queried live.
+    def enqueue_materialization(dataset, on_create:)
+      return unless dataset.materialized_table?
+      return if dataset.definition_source_table_ids.empty?
+      return if !on_create && !dataset.saved_change_to_definition?
+
+      MaterializeDatasetJob.perform_later(dataset.organization_id, dataset.id)
     end
 end

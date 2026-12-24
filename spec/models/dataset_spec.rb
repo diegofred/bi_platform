@@ -110,7 +110,7 @@ RSpec.describe Dataset, type: :model do
                                         definition: { "source_tables" => [ table.id ] })
 
       expect(dataset.dataset_versions.find_by(version: 1).schema_snapshot)
-        .to eq("tables" => [ { "name" => "connector_items",
+        .to eq("tables" => [ { "id" => table.id, "name" => "connector_items",
                                "columns" => [ { "name" => "id", "type" => "integer", "nullable" => false } ] } ])
     end
 
@@ -163,6 +163,38 @@ RSpec.describe Dataset, type: :model do
                                 definition: { "source_tables" => [ own.id, foreign.id ] })
 
       expect(dataset.source_tables).to contain_exactly(own)
+    end
+  end
+
+  describe "staleness on definition change (S-04 AC 3)" do
+    let(:organization) { create(:organization) }
+    let(:table) do
+      create(:data_table, data_source: create(:data_source, organization: organization),
+                          table_name: "connector_items")
+    end
+
+    it "marks an active dataset stale when its definition changes" do
+      dataset = create(:dataset, organization: organization, definition: { "source_tables" => [ table.id ] })
+      dataset.update_column(:status, "active")
+
+      expect { dataset.update!(definition: { "source_tables" => [], "note" => "changed" }) }
+        .to change { dataset.reload.status }.from("active").to("stale")
+      expect(dataset.current_version).to eq(2)
+    end
+
+    it "keeps a never-materialized dataset draft when its definition changes" do
+      dataset = create(:dataset, organization: organization, definition: { "source_tables" => [ table.id ] })
+
+      expect { dataset.update!(definition: { "source_tables" => [] }) }
+        .not_to change { dataset.reload.status }.from("draft")
+    end
+
+    it "does not change the status on unrelated attribute updates" do
+      dataset = create(:dataset, organization: organization)
+      dataset.update_column(:status, "active")
+
+      expect { dataset.update!(description: "text only") }
+        .not_to change { dataset.reload.status }.from("active")
     end
   end
 end

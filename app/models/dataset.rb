@@ -31,6 +31,8 @@ class Dataset < ApplicationRecord
   has_many :incoming_dataset_relationships, class_name: "DatasetRelationship",
            foreign_key: :related_dataset_id, dependent: :destroy,
            inverse_of: :related_dataset
+  # S-04 — the materialization history; a dataset's events die with it.
+  has_many :dataset_materializations, dependent: :destroy
 
   enum :materialization_strategy, MATERIALIZATION_STRATEGIES.index_by(&:itself),
        validate: true, default: "materialized_table"
@@ -67,6 +69,15 @@ class Dataset < ApplicationRecord
     DataTable.where(id: definition_source_table_ids, organization_id: organization_id)
   end
 
+  # S-04 — the definition's source table ids as integers (empty when absent
+  # or malformed). Public because the materialization builder resolves the
+  # datasets a relationship's endpoints reference through it.
+  def definition_source_table_ids
+    Array(definition["source_tables"]).map { |id| Integer(id) }
+  rescue TypeError, ArgumentError
+    []
+  end
+
   # The form's JSON textarea content: empty for a pristine draft, pretty
   # JSON once a definition exists.
   def definition_json_for_form
@@ -74,12 +85,6 @@ class Dataset < ApplicationRecord
   end
 
   private
-
-    def definition_source_table_ids
-      Array(definition["source_tables"]).map { |id| Integer(id) }
-    rescue TypeError, ArgumentError
-      []
-    end
 
     def validate_definition
       unless definition.is_a?(Hash)
@@ -113,6 +118,7 @@ class Dataset < ApplicationRecord
 
     def record_version_on_definition_change
       append_version!
+      mark_stale_on_definition_change
     end
 
     # Appends the next immutable version inside the caller's transaction; a
@@ -121,7 +127,10 @@ class Dataset < ApplicationRecord
       number = current_version + 1
       versions = definition_source_table_ids
       snapshot = DataTable.where(organization_id: organization_id, id: versions).order(:id).map do |table|
-        { "name" => table.table_name, "columns" => table.columns_metadata }
+        # S-04 — the snapshot carries the DataTable id, so the materialization
+        # builder resolves the exact analytics table even when several tables
+        # of the organization share a name.
+        { "id" => table.id, "name" => table.table_name, "columns" => table.columns_metadata }
       end
       dataset_versions.create!(
         organization_id: organization_id,
@@ -131,5 +140,14 @@ class Dataset < ApplicationRecord
         created_by: created_by
       )
       update_column(:current_version, number)
+    end
+
+    # S-04 AC 3 — a definition change invalidates the materialized content:
+    # an active dataset becomes stale and requires re-materialization before
+    # queries use the new fields (the executor gate lands with Q-04). A
+    # dataset that was never materialized stays draft — there is no content
+    # to go stale.
+    def mark_stale_on_definition_change
+      update_column(:status, "stale") if status == "active"
     end
 end

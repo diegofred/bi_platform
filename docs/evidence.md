@@ -2088,3 +2088,161 @@ resolver's graph.
   join-depth/count limits on top of the single-hop plans; the fan-out
   rule is already enforced by `FanOutError`.
 - S-04 (Dataset materialization) is next in §7 order.
+
+---
+
+## S-04 — Dataset materialization + refresh (2026-12-24)
+
+**What was implemented:** the bridge from semantic modeling to queryable
+typed tables (plan §7.3, recorded default: materialized table on dataset
+save + scheduled refresh when `refresh_interval` is set).
+`DataModeling::DatasetBuilder` materializes a dataset's *current
+DatasetVersion* into `analytics.ds<dataset_id>`: the version's schema
+snapshot defines the typed columns (closed `SchemaManager` TYPE_MAP), the
+source analytics tables (`analytics.dt<n>`, I-03) provide the rows, and
+publication uses the I-03 atomic in-place swap (DELETE+INSERT under an
+ACCESS EXCLUSIVE lock; `CREATE TABLE ... LIKE` on first publish), so a
+concurrent reader sees either the old or the new content and a failed build
+never replaces valid analytics data (plan §19.2 case 5). The whole build
+(advisory lock → staging → swap) runs in one transaction, so a failure
+leaves no staging table behind. Every attempt is recorded as a
+`DatasetMaterialization` event (running → succeeded/failed, safe error,
+records_written). `MaterializeDatasetJob` re-resolves the organization
+server-side (T-02) and materializes on dataset save (controller wiring:
+create, and update when the definition changed); `RefreshDatasetJob`
+self-reschedules one interval out with `next_refresh_at` as the dedup
+anchor — an early/duplicate fire re-enqueues at the pending timestamp
+instead of materializing twice, and a failed refresh re-anchors the chain so
+one failure does not stop the schedule (no scheduler gem added). A
+definition change marks an active dataset `stale` (AC 3; the
+"no queries on stale" executor gate lands with Q-04), and a successful
+materialization marks it `active`. Multi-source definitions are joined
+pairwise along the organization's active dataset relationships (recorded
+rule below).
+
+**Recorded S-04 decisions (declared by the item's contract):**
+1. **Materialized columns = the version's schema snapshot fields.** The
+   definition has no field-selection key (S-01 baseline:
+   `{"source_tables": [ids]}`), so "selected fields" are the snapshot's
+   fields, in snapshot order. A field name shared by two source tables is
+   ambiguous for the flattened table shape and is refused (no column
+   prefixing in the MVP).
+2. **Multi-source join rule ("joins per S-03"):** consecutive source tables
+   (snapshot order) are INNER-joined along active `DatasetRelationship`s. A
+   relationship joins a pair only when its endpoints' definitions reference
+   the respective tables, its keys exist in both tables' columns and are
+   type-compatible (`RelationshipResolver.keys_type_compatible?`), and the
+   traversal does not fan out the left table's rows (the recorded S-03
+   rule, `fans_out?`). Zero or several candidate relationships are refused
+   — the MVP has no join search. Cross-dataset joins at query time remain
+   Q-02's contract.
+3. **Snapshot shape (additive):** each `schema_snapshot.tables` entry now
+   carries the DataTable `id`, so the builder resolves the exact analytics
+   table even when several tables of the organization share a name;
+   snapshots without an id fall back to name resolution (ambiguous → safe
+   failure). Tenant-scoped: a snapshot id pointing at another organization's
+   table resolves to nothing and fails safely.
+4. **Scheduling without a new gem:** `RefreshDatasetJob` re-enqueues itself
+   one `refresh_interval` out after every pass; `next_refresh_at` (new
+   datasets column) is the dedup anchor. No `sidekiq.yml` schedule is
+   needed; the "schedule config" of the contract is the job's
+   self-rescheduling policy.
+
+**Changed files and responsibility:**
+- `db/migrate/20261224020000_create_dataset_materializations.rb` —
+  materialization events (org/dataset FKs, version, status, records_written,
+  safe error, started/completed).
+- `db/migrate/20261224020001_add_next_refresh_at_to_datasets.rb` — the
+  refresh dedup anchor.
+- `app/models/dataset_materialization.rb` — event model; organization
+  derived server-side from the dataset.
+- `app/services/data_modeling/dataset_builder.rb` — the materialization
+  engine (snapshot resolution, join planning, typed staging, atomic swap,
+  event recording, status transition).
+- `app/jobs/materialize_dataset_job.rb` — save-driven materialization +
+  first refresh scheduling.
+- `app/jobs/refresh_dataset_job.rb` — self-rescheduling refresh chain.
+- `app/models/dataset.rb` — additive: snapshot entries carry the table id,
+  `has_many :dataset_materializations`, `definition_source_table_ids` made
+  public (the builder resolves relationship endpoints through it), and the
+  definition-change hook now also marks an active dataset stale. No S-01
+  behavior was altered (versioning unchanged; the snapshot gains a key).
+- `app/controllers/datasets_controller.rb` — enqueue
+  `MaterializeDatasetJob` on create and on definition-change updates
+  (materialized_table strategy + source tables present only).
+- `config/brakeman.ignore` — two justified entries for the builder's
+  validated+quoted identifier interpolation (see below).
+- `db/schema.rb` (migration output).
+- Specs: `spec/services/data_modeling/dataset_builder_spec.rb` (integration
+  against the real local PostgreSQL via the I-04 pipeline, incl. the
+  concurrent-reader swap test and failure injection),
+  `spec/jobs/{materialize_dataset_job,refresh_dataset_job}_spec.rb`,
+  `spec/models/dataset_spec.rb` (staleness + snapshot id),
+  `spec/requests/datasets_spec.rb` (enqueue wiring).
+
+**Deviations from the contract and reasons:**
+1. **Files beyond the listed set:** migrations + `dataset_materialization.rb`
+   ("record materialization events" requires persistence),
+   `app/models/dataset.rb` (staleness + snapshot id + association),
+   `app/controllers/datasets_controller.rb` (the "on dataset save" trigger),
+   `config/brakeman.ignore` (two justified entries, same convention as the
+   T-03 entry), `db/schema.rb`. No interface, permission or behavior of
+   previously completed items was altered.
+2. **Enqueue wiring lives in the controller, not a model callback:** an
+   `after_commit` enqueue is dead code under transactional fixtures
+   (untestable), and an `after_save` enqueue can race the commit. The
+   controller path (create + definition-change update) is the tested,
+   production-safe trigger; console/API callers can invoke
+   `MaterializeDatasetJob` directly.
+3. **`db:rollback` + re-migrate check skipped:** the command was declined in
+   this session (same as S-01/S-02); both migrations applied cleanly via
+   `bin/rails db:migrate` (exit 0) and the full suite runs against the
+   resulting schema.
+4. **D-04 (MySQL) skipped again this session** (first unchecked §7 item):
+   still blocked on local MySQL admin access — re-verified this session
+   (`mysql -u root` → error 1698 auth_socket-only; no passwordless sudo; no
+   credentials file). S-04 was taken as the next eligible item per the
+   skill's skip rule.
+
+**Validation commands and results:**
+- Local services verified before work: `pg_isready` → accepting
+  connections; `redis-cli ping` → PONG.
+- `bin/rails db:migrate` → exit 0 (both migrations applied; `db/schema.rb`
+  updated).
+- Focused: `bundle exec rspec spec/services/data_modeling/
+  dataset_builder_spec.rb spec/jobs/materialize_dataset_job_spec.rb
+  spec/jobs/refresh_dataset_job_spec.rb spec/models/dataset_spec.rb
+  spec/requests/datasets_spec.rb` → exit 0, 67 examples, 0 failures.
+- `bundle exec rspec` (full suite) → exit 0, **862 examples, 0 failures**
+  (baseline before this item: 827 examples, 0 failures).
+- `bundle exec rubocop` → exit 0, 187 files, no offenses.
+- `bundle exec brakeman` → exit 3 with exactly **1 pre-existing warning**
+  (the I-03 `Ingestion::SchemaManager` medium-confidence SQL warning at
+  `app/services/ingestion/schema_manager.rb:102`, unchanged from the
+  recorded baseline). The builder's two new same-class warnings
+  (validated + adapter-quoted identifier interpolation into DDL, which
+  cannot be parameterized) are ignored via two justified
+  `config/brakeman.ignore` entries; no unignored new warnings.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- Dependency changes: none (no new gems). Interface changes: the new
+  `DatasetMaterialization` model, the two jobs, `DatasetBuilder`, the
+  additive snapshot `id` key and the public `definition_source_table_ids`
+  only (this item's declared surface). Permission changes: 0 (no new
+  endpoints; the controller wiring reuses the existing authorized paths).
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access —
+  must complete before any MySQL ingestion path (I-04+ for mysql sources).
+- Pre-existing brakeman medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table` (baseline 23aa9e3) —
+  owner follow-up as recorded since I-03; the two S-04 entries in
+  `brakeman.ignore` document the same pattern for the builder.
+- `db:rollback` + re-migrate for the two new migrations was skipped this
+  session (command declined); worth running once before the next release
+  cut.
+- Q-04 must enforce the staleness gate: a `stale` (or `draft`) dataset is
+  not queryable until re-materialization marks it `active` (AC 3's
+  "requires re-materialization before queries use new fields").
+- Q-05 can key cache entries on the latest succeeded
+  `DatasetMaterialization` (id/created_at) as the materialization version.
+- S-05 (Modeling UI + preview/validate) is next in §7 order.

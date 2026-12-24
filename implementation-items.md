@@ -1238,7 +1238,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] S-01 — Dataset + DatasetVersion.
 - [x] S-02 — Dimensions + metrics (controlled aggregations).
 - [x] S-03 — Dataset relationships + validation.
-- [ ] S-04 — Dataset materialization + refresh.
+- [x] S-04 — Dataset materialization + refresh.
 - [ ] S-05 — Modeling UI + preview/validate.
 - [ ] Q-01 — Query DSL + validator.
 - [ ] Q-02 — Resolvers + join planning.
