@@ -10,9 +10,44 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "dashboard_widgets", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "dashboard_id", null: false
+    t.bigint "report_id"
+    t.integer "position", default: 0, null: false
+    t.integer "width", default: 6, null: false
+    t.integer "height", default: 4, null: false
+    t.jsonb "visualization_overrides", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["dashboard_id", "position"], name: "index_dashboard_widgets_on_dashboard_id_and_position"
+    t.index ["dashboard_id"], name: "index_dashboard_widgets_on_dashboard_id"
+    t.index ["id", "organization_id"], name: "index_dashboard_widgets_on_id_and_organization_id", unique: true
+    t.index ["organization_id"], name: "index_dashboard_widgets_on_organization_id"
+    t.index ["report_id"], name: "index_dashboard_widgets_on_report_id"
+  end
+
+  create_table "dashboards", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.string "name", null: false
+    t.text "description"
+    t.jsonb "layout", default: {}, null: false
+    t.jsonb "filters_configuration", default: {}, null: false
+    t.string "visibility", default: "members", null: false
+    t.bigint "created_by_id"
+    t.bigint "updated_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_by_id"], name: "index_dashboards_on_created_by_id"
+    t.index ["id", "organization_id"], name: "index_dashboards_on_id_and_organization_id", unique: true
+    t.index ["organization_id", "name"], name: "index_dashboards_on_organization_id_and_name"
+    t.index ["organization_id"], name: "index_dashboards_on_organization_id"
+    t.index ["updated_by_id"], name: "index_dashboards_on_updated_by_id"
+  end
 
   create_table "data_sources", force: :cascade do |t|
     t.bigint "organization_id", null: false
@@ -236,6 +271,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.datetime "updated_at", null: false
     t.index ["created_by_id"], name: "index_reports_on_created_by_id"
     t.index ["dataset_id"], name: "index_reports_on_dataset_id"
+    t.index ["id", "organization_id"], name: "index_reports_on_id_and_organization_id", unique: true
     t.index ["organization_id", "name"], name: "index_reports_on_organization_id_and_name"
     t.index ["organization_id"], name: "index_reports_on_organization_id"
     t.index ["updated_by_id"], name: "index_reports_on_updated_by_id"
@@ -276,6 +312,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.index ["email_address"], name: "index_users_on_email_address", unique: true
   end
 
+  add_foreign_key "dashboard_widgets", "dashboards"
+  add_foreign_key "dashboard_widgets", "dashboards", column: ["dashboard_id", "organization_id"], primary_key: ["id", "organization_id"], name: "fk_dashboard_widgets_dashboard_same_org"
+  add_foreign_key "dashboard_widgets", "reports", column: ["report_id", "organization_id"], primary_key: ["id", "organization_id"], name: "fk_dashboard_widgets_report_same_org"
+  add_foreign_key "dashboard_widgets", "reports", on_delete: :nullify
+  add_foreign_key "dashboards", "organizations"
+  add_foreign_key "dashboards", "users", column: "created_by_id"
+  add_foreign_key "dashboards", "users", column: "updated_by_id"
   add_foreign_key "data_sources", "organizations"
   add_foreign_key "data_tables", "data_sources"
   add_foreign_key "data_tables", "organizations"

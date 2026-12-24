@@ -9,6 +9,9 @@ class Organization < ApplicationRecord
   # R-01 — reports are organization-owned through their dataset; both the
   # model validation and the composite foreign key keep the pair consistent.
   has_many :reports, dependent: :destroy
+  # R-05 — dashboards are organization-owned; their widgets go away with
+  # the dashboard (and the org).
+  has_many :dashboards, dependent: :destroy
 
   validates :name, presence: true
   validates :slug, presence: true, uniqueness: true,

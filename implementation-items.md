@@ -1250,7 +1250,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] R-02 — Report Builder UI.
 - [x] R-03 — ECharts layer: table + KPI.
 - [x] R-04 — Bar/line/pie/area charts.
-- [ ] R-05 — Dashboard/Widget models + layout validation.
+- [x] R-05 — Dashboard/Widget models + layout validation.
 - [ ] R-06 — Dashboard Builder UI + read mode.
 - [ ] R-07 — Global filters with explicit mapping.
 - [ ] R-08 — CSV export with injection protection.

@@ -1,0 +1,44 @@
+<h1><%= @dashboard.name %></h1>
+<p><%= @dashboard.description %></p>
+<p>Visibility: <%= @dashboard.visibility %></p>
+
+<h2>Widgets</h2>
+
+<% if @widgets.empty? %>
+  <p>No widgets yet.</p>
+<% end %>
+
+<table>
+  <thead>
+    <tr>
+      <th>Position</th>
+      <th>Report</th>
+      <th>Size</th>
+    </tr>
+  </thead>
+  <tbody>
+    <% @widgets.each do |widget| %>
+      <tr>
+        <td><%= widget.position %></td>
+        <td>
+          <%# R-05 AC 4 (plan §19.2 case 13): a widget whose report was
+              deleted or revoked renders a defined placeholder, never an
+              error page. %>
+          <% if widget.report_available? %>
+            <%= link_to widget.report.name, report_path(widget.report) %>
+          <% else %>
+            <span data-widget-placeholder="true">Report no longer available</span>
+          <% end %>
+        </td>
+        <td><%= widget.width %> x <%= widget.height %></td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<% if policy(@dashboard).update? %>
+  <%= link_to "Edit", edit_dashboard_path(@dashboard) %>
+<% end %>
+<% if policy(@dashboard).duplicate? %>
+  <%= button_to "Duplicate", duplicate_dashboard_path(@dashboard), method: :post, form_class: "inline" %>
+<% end %>

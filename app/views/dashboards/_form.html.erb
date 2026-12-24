@@ -1,0 +1,55 @@
+<%= form_with model: dashboard do |form| %>
+  <% if dashboard.errors.any? %>
+    <ul>
+      <% dashboard.errors.full_messages.each do |message| %>
+        <li><%= message %></li>
+      <% end %>
+    </ul>
+  <% end %>
+
+  <div>
+    <%= form.label :name %>
+    <%= form.text_field :name, required: true, autofocus: true %>
+  </div>
+  <div>
+    <%= form.label :description %>
+    <%= form.text_area :description %>
+  </div>
+  <div>
+    <%= form.label :visibility %>
+    <%= form.select :visibility, Dashboard::VISIBILITIES, selected: dashboard.visibility %>
+  </div>
+
+  <%# R-05 — the layout JSON is the backend-validated §13.2 shape; the
+      drag-and-drop builder that produces it lands with R-06. %>
+  <div>
+    <%= form.label :layout_json, "Layout (JSON)" %>
+    <%= form.text_area :layout_json, rows: 6,
+                       value: dashboard.layout.blank? ? "" : JSON.pretty_generate(dashboard.layout) %>
+  </div>
+
+  <%# R-05 — widgets are real records: each row references an existing
+      report of this organization (validated by the model and pinned by
+      the composite foreign key). %>
+  <fieldset>
+    <legend>Widgets</legend>
+    <%= form.fields_for :dashboard_widgets do |widget_fields| %>
+      <div>
+        <%= widget_fields.hidden_field :id if widget_fields.object.persisted? %>
+        <%= widget_fields.label :report_id, "Report" %>
+        <%= widget_fields.collection_select :report_id, @reports, :id, :name,
+                                            prompt: "Choose a report" %>
+        <%= widget_fields.label :position, "Position" %>
+        <%= widget_fields.number_field :position, min: 0 %>
+        <%= widget_fields.label :width, "Width" %>
+        <%= widget_fields.number_field :width, min: 1 %>
+        <%= widget_fields.label :height, "Height" %>
+        <%= widget_fields.number_field :height, min: 1 %>
+      </div>
+    <% end %>
+  </fieldset>
+
+  <div>
+    <%= form.submit %>
+  </div>
+<% end %>

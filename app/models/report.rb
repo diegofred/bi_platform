@@ -45,6 +45,10 @@ class Report < ApplicationRecord
   # The execution audit trail survives a deleted report (the rows keep
   # their dataset attribution and lose only the report reference).
   has_many :query_executions, dependent: :nullify
+  # R-05 AC 4 (plan §19.2 case 13) — a dashboard widget survives a deleted
+  # report with a nullified reference and renders a defined placeholder
+  # instead of the dashboard erroring or losing the widget.
+  has_many :dashboard_widgets, dependent: :nullify
 
   # Plain inclusion validation instead of an enum: the "table" value would
   # collide with ActiveRecord::Relation's own method names, and no scope on

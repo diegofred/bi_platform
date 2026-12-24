@@ -131,6 +131,42 @@ RSpec.describe "Cross-tenant isolation", type: :request do
     end
   end
 
+  describe "Dashboard (R-05)" do
+    # Dashboards are the analyst's composition surface, so the least
+    # authorized role is analyst (a Viewer only reads).
+    it_behaves_like "a tenant-isolated resource", actor_role: "analyst" do
+      let(:resource_sym) { :dashboard }
+      # Two organizations each own a dashboard with the same name — the
+      # identically named resources of plan §19.2 case 1.
+      let(:resource_attrs) { { name: "Ops overview" } }
+      let(:collection_path) { dashboards_path }
+      let(:member_path) { ->(dashboard) { dashboard_path(dashboard) } }
+      let(:create_params) { { dashboard: { name: "Ops overview" } } }
+      let(:update_params) { { dashboard: { name: "Renamed Dashboard" } } }
+      let(:own_marker) { dashboard_path(own_resource) }
+      let(:foreign_marker) { dashboard_path(foreign_resource) }
+    end
+
+    it "rejects a widget referencing another organization's report (R-05 AC 2)" do
+      organization = create(:organization)
+      actor = create(:user)
+      create(:membership, organization: organization, user: actor, role: "analyst")
+      sign_in actor
+      foreign_report = create(:report)
+
+      expect do
+        post dashboards_path, params: { dashboard: { name: "Thief",
+                                                     dashboard_widgets_attributes: {
+                                                       "0" => { report_id: foreign_report.id,
+                                                                position: 0, width: 6, height: 4 }
+                                                     } } }
+      end.not_to change(DashboardWidget, :count)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("belongs to another organization")
+    end
+  end
+
   describe "same-named organizations (plan §19.2 case 1)" do
     it "keeps two identically named organizations independent" do
       owner_a = create(:user)

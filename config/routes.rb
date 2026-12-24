@@ -37,6 +37,13 @@ Rails.application.routes.draw do
       post :run
     end
   end
+  # R-05 — the dashboard data model's CRUD surface per §15 plus the
+  # duplicate endpoint; the builder/read-mode UI lands with R-06.
+  resources :dashboards do
+    member do
+      post :duplicate
+    end
+  end
   # I-06 — CSV upload for csv-adapter sources (file ingestion is never
   # processed in-request; the controller only validates, stores and enqueues).
   post "data_sources/:data_source_id/upload" => "data_source_uploads#create",
