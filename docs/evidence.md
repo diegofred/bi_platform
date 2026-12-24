@@ -2413,3 +2413,79 @@ denied to viewers (S-01 policy unchanged).
 - Incoming relationships are listed read-only; removal is only from the
   anchoring dataset. Symmetric removal is a small follow-up if wanted.
 - Q-01 (Query DSL + validator) is next in §7 order.
+
+---
+
+## Q-01 — Query DSL definition and validator (2026-12-24)
+
+**What was implemented:** The Query Engine's input contract (plan §11.2/§11.3/§11.4):
+`QueryEngine::Definition`, an immutable value object that normalizes the §11.2 JSON
+shape (dataset, dimensions[], metrics[], filters[], sort[], limit) and owns the
+payload's structural validation, and `QueryEngine::Validator`, which validates a
+definition semantically against organization metadata and returns a `Result`
+(`definition` + `errors` of stable-code `Issue`s). Validation is pure — it never
+builds or executes SQL — so a hostile payload can only produce an error, never a query.
+
+**Changed files and responsibility:**
+- `app/services/query_engine/definition.rb` — payload normalization (string/symbol
+  keys, JSON-string input, defaults) and structural validation with stable codes:
+  `:malformed_definition`, `:invalid_dataset`, `:invalid_dimensions`,
+  `:invalid_metrics`, `:invalid_filters`, `:invalid_sort`, `:invalid_limit`.
+  Filter/sort entries accept only the documented keys; `value` defaults to nil.
+- `app/services/query_engine/validator.rb` — semantic validation: dataset resolved
+  server-side inside the caller's organization only (slug lookup; a slug that exists
+  in another organization is unknown here, T-02 rule); fields must be known
+  dimensions or *active* metrics of that dataset (`:unknown_field`); dimension
+  `groupable`/`filterable` flags enforced (`:field_not_groupable`,
+  `:field_not_filterable`); operators restricted to the §11.3 allowlist
+  (`:unsupported_operator`); value shape per operator (`:invalid_filter_value` for
+  between arity, in-list shape, null-operator values) and value type against the
+  field's declared data_type (`:incompatible_value_type` — number fields require
+  Numeric, boolean require true/false, string require String, date/datetime require
+  a non-empty string, metrics require Numeric); §11.4 size limits
+  (`:payload_too_large`, `:too_many_dimensions`, `:too_many_metrics`,
+  `:too_many_filters`, `:too_many_sorts`, `:list_too_large`, `:limit_too_large`,
+  `:invalid_sort_direction`).
+- `spec/services/query_engine/definition_spec.rb` — structural spec matrix.
+- `spec/services/query_engine/validator_spec.rb` — semantic spec matrix (AC 2),
+  injection negatives (AC 3), fuzz-ish hostile payloads, payload-mutation and
+  cross-organization isolation specs.
+
+**Decisions recorded (within the item's contract):**
+- Engine limits (plan §11.4 leaves the numbers open): payload 64 KiB, 20
+  dimensions, 20 metrics, 20 filters, 5 sort entries, 1 000 values per in/not_in
+  list, limit ≤ 10 000. Constants live on `QueryEngine::Validator`.
+- Dataset is referenced by slug (URL-safe, unique per organization per T-01);
+  resolution is `organization.datasets.find_by(slug:)` — never from client-sent ids.
+- Inactive metrics are not queryable (`:unknown_field`); a dimension/metric name
+  collision resolves to the dimension.
+- Date/datetime values are accepted as non-empty strings; format coercion and
+  binding happen at SQL build/execution time (Q-03/Q-04).
+- Hostile strings in *value* positions validate as plain data (they are bound as
+  parameters downstream, Q-03); in field/operator/dataset positions they are
+  rejected as unknown identifiers/operators/datasets (AC 3).
+
+**Deviations from the contract:** none. Files match the allowed list
+(`app/services/query_engine/{definition,validator}.rb`, specs). No interface,
+permission or dependency changes (no new gems; `json`/stdlib only).
+
+**Validation commands and results:**
+- `bundle exec rspec spec/services/query_engine` → exit 0, 32 examples, 0 failures.
+- `bundle exec rspec` → exit 0, 935 examples, 0 failures (baseline 932 before the
+  item: +3 net new examples; full suite stayed green; no pre-existing failures
+  introduced or masked).
+- `bundle exec rubocop` → exit 0, 199 files, no offenses.
+- `bundle exec brakeman` → exit 0 (pre-existing medium-confidence SQL warning at
+  `Ingestion::SchemaManager#create_staging_table`, baseline 23aa9e3, unchanged).
+- `bundle exec bundler-audit check` → exit 0, no vulnerabilities.
+- No migrations in this item; `db:migrate` state unchanged.
+
+**Open items / follow-ups:**
+- D-04 (MySQL connector) remains blocked on local MySQL admin access (root uses
+  `auth_socket`, error 1698; no passwordless sudo; user `diego` has no MySQL
+  account) — re-verified this run; must complete before any MySQL ingestion path.
+- Q-02 (Resolvers + join planning) is next in §7 order; it consumes
+  `Validator::Result#definition`.
+- The value-type checks bind loosely for date/datetime (string accepted); if the
+  owner wants strict format validation at the DSL level, tighten
+  `temporal_value_issue` in a follow-up.
