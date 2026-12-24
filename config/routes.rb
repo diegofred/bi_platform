@@ -29,6 +29,14 @@ Rails.application.routes.draw do
     # this dataset (R-02 preview, R-06 widgets consume it).
     resources :queries, only: %i[ create ], controller: "datasets/queries"
   end
+  # R-01 — the persisted, executable analysis unit: CRUD per §15 plus the
+  # run endpoint executing the stored definition through the Q-06 engine
+  # path (export lands with R-08).
+  resources :reports do
+    member do
+      post :run
+    end
+  end
   # I-06 — CSV upload for csv-adapter sources (file ingestion is never
   # processed in-request; the controller only validates, stores and enqueues).
   post "data_sources/:data_source_id/upload" => "data_source_uploads#create",

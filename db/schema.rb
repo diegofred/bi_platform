@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_030000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -220,6 +220,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_030000) do
     t.index ["user_id"], name: "index_query_executions_on_user_id"
   end
 
+  create_table "reports", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "dataset_id", null: false
+    t.string "name", null: false
+    t.text "description"
+    t.jsonb "query_definition", default: {}, null: false
+    t.string "visualization_type", default: "table", null: false
+    t.jsonb "visualization_options", default: {}, null: false
+    t.string "status", default: "active", null: false
+    t.integer "dataset_version"
+    t.bigint "created_by_id"
+    t.bigint "updated_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_by_id"], name: "index_reports_on_created_by_id"
+    t.index ["dataset_id"], name: "index_reports_on_dataset_id"
+    t.index ["organization_id", "name"], name: "index_reports_on_organization_id_and_name"
+    t.index ["organization_id"], name: "index_reports_on_organization_id"
+    t.index ["updated_by_id"], name: "index_reports_on_updated_by_id"
+  end
+
   create_table "sessions", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.string "ip_address"
@@ -281,7 +302,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_030000) do
   add_foreign_key "metrics", "organizations"
   add_foreign_key "query_executions", "datasets"
   add_foreign_key "query_executions", "organizations"
+  add_foreign_key "query_executions", "reports", name: "fk_query_executions_report"
   add_foreign_key "query_executions", "users"
+  add_foreign_key "reports", "datasets"
+  add_foreign_key "reports", "datasets", column: ["dataset_id", "organization_id"], primary_key: ["id", "organization_id"], name: "fk_reports_dataset_same_org"
+  add_foreign_key "reports", "organizations"
+  add_foreign_key "reports", "users", column: "created_by_id"
+  add_foreign_key "reports", "users", column: "updated_by_id"
   add_foreign_key "sessions", "users"
   add_foreign_key "sync_jobs", "data_sources"
   add_foreign_key "sync_jobs", "organizations"

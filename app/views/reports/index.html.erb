@@ -1,0 +1,42 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Reports</h1>
+
+<table>
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Dataset</th>
+      <th>Visualization</th>
+      <th>Status</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    <% @reports.each do |report| %>
+      <tr>
+        <td><%= link_to report.name, report_path(report) %></td>
+        <td><%= report.dataset.name %></td>
+        <td><%= report.visualization_type %></td>
+        <td><%= report.status %></td>
+        <td>
+          <% if policy(report).update? %>
+            <%= link_to "Edit", edit_report_path(report) %>
+          <% end %>
+          <% if policy(report).destroy? %>
+            <%= button_to "Delete", report_path(report), method: :delete, form_class: "inline" %>
+          <% end %>
+        </td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<% if @reports.empty? %>
+  <p>No reports yet.</p>
+<% end %>
+
+<% if policy(Report).create? %>
+  <p><%= link_to "New report", new_report_path %></p>
+<% end %>

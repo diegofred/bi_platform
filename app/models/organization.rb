@@ -6,6 +6,9 @@ class Organization < ApplicationRecord
   has_many :data_sources, dependent: :destroy
   # S-01 — datasets are organization-owned; their rows go away with the org.
   has_many :datasets, dependent: :destroy
+  # R-01 — reports are organization-owned through their dataset; both the
+  # model validation and the composite foreign key keep the pair consistent.
+  has_many :reports, dependent: :destroy
 
   validates :name, presence: true
   validates :slug, presence: true, uniqueness: true,

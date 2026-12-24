@@ -1246,7 +1246,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] Q-04 — Executor: limits, timeout, recording.
 - [x] Q-05 — Query cache + invalidation.
 - [x] Q-06 — Query API endpoints.
-- [ ] R-01 — Report model, CRUD, run.
+- [x] R-01 — Report model, CRUD, run.
 - [ ] R-02 — Report Builder UI.
 - [ ] R-03 — ECharts layer: table + KPI.
 - [ ] R-04 — Bar/line/pie/area charts.

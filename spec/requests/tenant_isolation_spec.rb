@@ -95,6 +95,42 @@ RSpec.describe "Cross-tenant isolation", type: :request do
     end
   end
 
+  describe "Report (R-01)" do
+    # Reports are the analyst's analysis unit, so the least authorized
+    # role is analyst (a Viewer only reads).
+    it_behaves_like "a tenant-isolated resource", actor_role: "analyst" do
+      let(:resource_sym) { :report }
+      # Two organizations each own a report with the same name — the
+      # identically named resources of plan §19.2 case 1.
+      let(:resource_attrs) { { name: "Quarterly sales" } }
+      let(:collection_path) { reports_path }
+      let(:member_path) { ->(report) { report_path(report) } }
+      let(:create_params) do
+        { report: { name: "Quarterly sales", dataset_id: own_resource.dataset_id,
+                    query_definition_json: { dataset: own_resource.dataset.slug }.to_json } }
+      end
+      let(:update_params) { { report: { name: "Renamed Report" } } }
+      let(:own_marker) { report_path(own_resource) }
+      let(:foreign_marker) { report_path(foreign_resource) }
+    end
+
+    it "rejects a report referencing another organization's dataset (AC 4)" do
+      organization = create(:organization)
+      actor = create(:user)
+      create(:membership, organization: organization, user: actor, role: "analyst")
+      sign_in actor
+      foreign_dataset = create(:dataset, :with_items_schema)
+
+      expect do
+        post reports_path, params: { report: { name: "Thief", dataset_id: foreign_dataset.id,
+                                               query_definition_json: { dataset: foreign_dataset.slug }.to_json } }
+      end.not_to change(Report, :count)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("belongs to another organization")
+    end
+  end
+
   describe "same-named organizations (plan §19.2 case 1)" do
     it "keeps two identically named organizations independent" do
       owner_a = create(:user)

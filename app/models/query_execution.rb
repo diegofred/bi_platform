@@ -10,8 +10,9 @@ class QueryExecution < ApplicationRecord
   belongs_to :organization
   belongs_to :user
   belongs_to :dataset
-  # report_id exists from Q-04 (nullable, no association yet): R-01 adds the
-  # Report model plus the foreign key, and executions become attributable.
+  # R-01 — the Report model plus the foreign key landed; executions are now
+  # attributable to the report they ran for (nil for ad-hoc dataset queries).
+  belongs_to :report, optional: true
 
   enum :status, STATUSES.index_by(&:itself), validate: true
 

@@ -1,0 +1,68 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1><%= @report.name %></h1>
+
+<p><%= @report.description %></p>
+
+<dl>
+  <dt>Dataset</dt>
+  <dd><%= link_to @report.dataset.name, dataset_path(@report.dataset) %></dd>
+  <dt>Dataset version</dt>
+  <dd><%= @report.dataset_version %></dd>
+  <dt>Visualization</dt>
+  <dd><%= @report.visualization_type %></dd>
+  <dt>Status</dt>
+  <dd><%= @report.status %></dd>
+  <dt>Created by</dt>
+  <dd><%= @report.created_by&.email_address || "—" %></dd>
+  <dt>Updated by</dt>
+  <dd><%= @report.updated_by&.email_address || "—" %></dd>
+</dl>
+
+<h2>Query definition</h2>
+<pre><%= JSON.pretty_generate(@report.query_definition) %></pre>
+
+<%# R-01 — the run surface: results table or a safe, actionable error. No
+    SQL internals ever appear (the engine's messages carry none). %>
+<h2>Results</h2>
+<% if @run_error %>
+  <div class="run-error" style="color:red"><%= @run_error %></div>
+<% elsif @result %>
+  <p>
+    <%= @result.row_count %> rows
+    (<%= @result.duration_ms %> ms<%= ", truncated" if @result.truncated %>)
+  </p>
+  <% if @result.rows.empty? %>
+    <p class="empty-results">The query returned no rows.</p>
+  <% else %>
+    <table class="report-results">
+      <thead>
+        <tr>
+          <% @result.columns.each do |column| %>
+            <th><%= column["name"] %></th>
+          <% end %>
+        </tr>
+      </thead>
+      <tbody>
+        <% @result.rows.each do |row| %>
+          <tr>
+            <% row.each do |value| %>
+              <td><%= value %></td>
+            <% end %>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% end %>
+<% else %>
+  <p class="not-run">This report has not been run in this session yet.</p>
+<% end %>
+
+<% if policy(@report).run? %>
+  <p><%= button_to "Run report", run_report_path(@report), method: :post %></p>
+<% end %>
+<% if policy(@report).update? %>
+  <p><%= link_to "Edit", edit_report_path(@report) %></p>
+<% end %>
+<%= link_to "Back", reports_path %>

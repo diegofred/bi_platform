@@ -1,0 +1,40 @@
+<%= form_with model: report do |form| %>
+  <% if report.errors.any? %>
+    <ul>
+      <% report.errors.full_messages.each do |message| %>
+        <li><%= message %></li>
+      <% end %>
+    </ul>
+  <% end %>
+
+  <div>
+    <%= form.label :name %>
+    <%= form.text_field :name, required: true, autofocus: true %>
+  </div>
+  <div>
+    <%= form.label :description %>
+    <%= form.text_area :description %>
+  </div>
+  <div>
+    <%= form.label :dataset_id, "Dataset" %>
+    <%= form.collection_select :dataset_id, @datasets, :id, :name, prompt: "Select a dataset" %>
+  </div>
+  <div>
+    <%= form.label :visualization_type, "Visualization" %>
+    <%= form.select :visualization_type, Report::VISUALIZATION_TYPES,
+                    selected: report.visualization_type %>
+  </div>
+  <%# R-01 — the definition arrives as JSON for API/advanced callers; R-02
+      replaces this input with the visual builder. The definition is
+      validated against the Q-01 engine metadata on save, so no SQL and no
+      unknown field ever reaches the engine. %>
+  <div>
+    <%= form.label :query_definition_json, "Query definition (JSON)" %>
+    <%= form.text_area :query_definition_json, rows: 8,
+                       value: report.query_definition_json_for_form %>
+  </div>
+
+  <div>
+    <%= form.submit %>
+  </div>
+<% end %>
