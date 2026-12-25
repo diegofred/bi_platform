@@ -78,6 +78,18 @@ services.
 
    The Sidekiq terminal logs `class=SmokeJob: processed` within a few seconds.
 
+### Dev login (seed)
+
+`bin/rails db:seed` creates a local owner account (idempotent, development
+environments only):
+
+- **Email:** `owner@bi.local`
+- **Password:** `dev-password-1`
+- Organization: `Dev Organization`, membership role `owner`
+
+Sign in at `http://localhost:3000/session/new`. The password is a
+development-only value; the seed never runs in production.
+
 ## Configuration
 
 - `REDIS_URL` (default `redis://localhost:6379/0`) — Redis used by Sidekiq.
