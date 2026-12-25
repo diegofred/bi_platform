@@ -4553,3 +4553,93 @@ or route changes; the only new interface is the internal
   warning on I-03's staging DDL.
 - Next item in §7 order: H-07 — End-to-end acceptance (§28 flow). H-06
   remains blocked on the staging-platform decision.
+
+## H-07 — End-to-end acceptance: plan §28 product flow (2026-12-24)
+
+**What was implemented:** the MVP's demonstration of done as one automated
+system test (`spec/system/mvp_acceptance_spec.rb`) plus its manual companion
+(`docs/acceptance-runbook.md`). The Capybara journey (rack_test driver) runs
+the full §28 flow against the real local services — register → create
+organization → register the real local PostgreSQL fixture as a source → test
+connection → discover → select table → sync (real Sidekiq-backed job chain via
+`perform_enqueued_jobs`) → dataset → dimension + metric → table report with
+preview → dashboard → Viewer reads it → a foreign organization's user gets 404
+on the dashboard and the report. The runbook reproduces the same 13 steps by
+hand and maps every §18.1–18.7 acceptance criterion to its passing evidence in
+a traceability table (A = automated test, D = documented manual check, P =
+pending).
+
+**Changed files and responsibility:**
+- `spec/system/mvp_acceptance_spec.rb` (new) — the automated §28 journey and
+  its idempotent cleanup (drops the dynamic raw/staging/analytics tables the
+  journey created, then metadata in FK-safe order; runs without transactional
+  tests because the Q-04 executor queries on its own connection and needs
+  committed DDL).
+- `docs/acceptance-runbook.md` (new) — manual flow, known-issue record, §18
+  traceability table, follow-ups.
+
+**Deviations from the contract and reasons:**
+- Step 12 of the journey creates the Viewer membership via factory instead of
+  the Members UI: the acceptance run exposed a real T-03 defect (the "Add
+  member" HTML form posts unprefixed fields while `MembershipsController#create`
+  requires `params[:membership]` → `ActionController::ParameterMissing`;
+  request specs never exercised the form). Recorded in the runbook's known
+  issues; the fix belongs to T-03's files. The server-side outcome (membership
+  row) is identical, so the acceptance assertion is unaffected.
+- The runbook was committed in the preceding housekeeping commit (owner
+  decision record) because its H-06-reference edits could not be split from
+  its content; this commit carries the spec, checklist and evidence.
+- Rubocop fix inside the item's own file: `ACCEPTANCE_EMAILS` constant →
+  private `acceptance_emails` method (`RSpec/LeakyConstantDeclaration`).
+
+**Validation commands (exit codes, counts):**
+- `bundle exec rspec spec/system/mvp_acceptance_spec.rb` → exit 0, 1 example,
+  0 failures (the full §28 journey, real PostgreSQL source + real job chain).
+- `bundle exec rspec` → exit 0, **1457 examples, 0 failures** (fully green).
+  Note: the first full-suite run showed 34 failures — 28 pre-existing
+  environmental (local MySQL service down; started with the owner's help, all
+  28 then pass) and 6 caused by orphaned committed rows in `bi_platform_test`
+  from an earlier crashed non-transactional run (email collisions,
+  `Organization.sole`, FK violations on cleanup). Fixed environmentally via
+  `bin/rails db:test:prepare` (test-DB reset only); no code change. Not
+  introduced by this item (it adds no production code).
+- `bundle exec rubocop` → the item's file: 0 offenses (after the
+  LeakyConstantDeclaration fix). Remaining 9 offenses are pre-existing in
+  committed `spec/requests/security_spec.rb` (H-04's file, untouched here).
+- `bundle exec brakeman --no-progress` → 1 medium-confidence warning on
+  `app/services/ingestion/schema_manager.rb` staging DDL — pre-existing
+  (I-03's code, last touched by H-05; untouched here).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → no new migrations in this item.
+
+**Interface/permission/dependency changes:** none (test + docs only; no new
+gems, no policy, route or production-code changes).
+
+**Manual-check steps (the runbook is the full procedure):**
+1. Preconditions: README setup steps 1–10 done (PostgreSQL + Redis as local
+   services, `bin/rails db:prepare`, web server + Sidekiq running,
+   `curl localhost:3000/up` → 200); the disposable source database reachable
+   (the connector fixture `bi_connector_test` / read-only
+   `bi_connector_reader` works for a local rehearsal).
+2. Follow `docs/acceptance-runbook.md` steps 1–13 exactly as written; every
+   step's "Expected result" column must hold (the traceability table at the
+   end maps each §18 criterion to its evidence).
+3. Automated equivalent: `bundle exec rspec spec/system/mvp_acceptance_spec.rb`
+   → 1 example, 0 failures; the journey cleans up after itself (no
+   `mvp-acceptance.test` users, no leftover analytics tables afterwards).
+4. Known issue to expect in step 12: the Members "Add member" form raises
+   `ActionController::ParameterMissing` (T-03 defect, runbook §Known issues);
+   the automated journey creates the membership server-side until it is fixed.
+
+**Open items / follow-ups:**
+- **T-03 defect** — fix the Members "Add member" form param shape
+  (`app/views/memberships/index.html.erb` or the controller); then runbook
+  step 12 can drive the UI instead of the factory.
+- **H-06** — now unblocked (owner decision 2026-12-24: staging = VPS with
+  Docker); backup/restore rehearsal, `docs/operations.md`, staging deploy with
+  health checks + rollback remain.
+- Pre-existing (not this item): 9 rubocop offenses in
+  `spec/requests/security_spec.rb`; the single brakeman warning on I-03's
+  staging DDL.
+- Next item in §7 order: **H-06** — Backup/restore, deployment docs, staging
+  deploy (the last unchecked item).
