@@ -1173,10 +1173,11 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - **Cohesion:** The release-readiness operations slice.
 - **Files:** `docs/operations.md`, backup scripts/rake tasks, deploy config, README updates.
 - **Prerequisites:** H-02, H-05. **Dependents:** H-07 final validation.
-- **Unknowns:** **Decision (blocking):** staging target platform (where the org deploys:
-  VPS with Docker, Kubernetes, managed platform?) — owner input required.
-  **Status:** **blocked on decision** until target is named; docs/backup portions can
-  proceed.
+- **Unknowns:** ~~Decision (blocking): staging target platform~~ **Resolved (owner,
+  2026-12-24): staging deploys to a VPS with Docker** (web + Sidekiq worker + PostgreSQL
+  + Redis as containers behind a reverse proxy; TLS at the proxy). The §1.4
+  local-services dev setup stays; containerization is a deployment-time concern.
+  **Status:** unblocked — ready to implement.
 - **Acceptance criteria:**
   1. A restore from backup into a clean environment succeeds and the app serves data
      (rehearsed, steps documented with commands).
@@ -1259,7 +1260,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] H-03 — Rate limiting + payload limits.
 - [x] H-04 — Security test suite (§19.2 matrix).
 - [x] H-05 — Performance baseline + indexes.
-- [ ] H-06 — Backup/restore, deploy docs, staging (BLOCKED: platform decision).
+- [ ] H-06 — Backup/restore, deploy docs, staging (unblocked: VPS with Docker).
 - [ ] H-07 — End-to-end acceptance (§28 flow).
 ```
 
@@ -1282,8 +1283,9 @@ Notes on ordering:
   composes; R-05 before R-06 for the same reason (validated persistence before UI).
 - **R-08, H-01..H-05** can partially run in parallel with Epic 7 once their
   prerequisites exist; H-04 and H-07 are last because they gate release on everything.
-- **H-06 is blocked** on the staging-platform decision; its backup/restore and docs
-  portions may proceed earlier.
+- **H-06 is unblocked**: the owner resolved the staging-platform decision on
+  2026-12-24 — a VPS with Docker (web + worker + PostgreSQL + Redis containers behind
+  a reverse proxy with TLS).
 
 ---
 
@@ -1314,8 +1316,8 @@ Notes on ordering:
 
 - **Proposed item count:** 50 (F:3, T:4, D:7, I:10, S:5, Q:6, R:8, H:7).
 - **Ready items:** 49.
-- **Blocked / decision-required items:** 1 — **H-06** (staging deploy) blocked on the
-  target-platform decision; its backup/restore and documentation portions are ready.
+- **Blocked / decision-required items:** 0 — the H-06 staging-platform decision was
+  resolved by the owner on 2026-12-24 (VPS with Docker); H-06 is now ready.
 - **Decision-required but ready-with-default:** I-03 (same-DB analytics for MVP), I-07
   (roo vs. alternative), I-08 (API key + Bearer only; OAuth2 out), S-04
   (materialized-table default), H-02 (error-tracker choice), H-03 (uniform limits, no
@@ -1347,7 +1349,7 @@ Notes on ordering:
   5. Retention/deletion policy per organization (affects storage growth; deletion UI is
      out of MVP)?
   6. SQL Editor in MVP? (Plan default: no — deferred pending decision.)
-  7. Staging deployment target for H-06?
+  7. Staging deployment target for H-06? **Answered (2026-12-24): VPS with Docker.**
   8. Any per-tenant limit tiers required at MVP, or uniform defaults (H-03)?
 
 ---
