@@ -103,6 +103,25 @@ module Ingestion
         name
       end
 
+      # H-05 — Index strategy for the dynamic analytics tables (a migration
+      # cannot index them: they are created at publish time). Each spec names
+      # validated columns and a deterministic index name; creation is
+      # idempotent (IF NOT EXISTS semantics), so a re-publish finds the
+      # existing index instead of accumulating duplicates.
+      def ensure_analytics_indexes!(qualified_name, specs)
+        validate_qualified_name!(qualified_name)
+        specs.each do |spec|
+          columns = Array(spec.fetch(:columns)).map { |column| validate_identifier!(column) }
+          next if columns.empty?
+
+          connection.add_index(
+            qualified_name, columns,
+            name: validate_identifier!(spec.fetch(:name)),
+            unique: spec[:unique] == true, if_not_exists: true
+          )
+        end
+      end
+
       def table_exists?(qualified_name)
         validate_qualified_name!(qualified_name)
         connection.select_value(

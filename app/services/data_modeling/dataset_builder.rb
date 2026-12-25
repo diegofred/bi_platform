@@ -275,7 +275,22 @@ module DataModeling
         )
       end
       connection.execute("INSERT INTO #{target} SELECT * FROM #{connection.quote_table_name(staging)}")
+      # H-05 — the published dataset table is indexed on the dimensions the
+      # semantic layer filters and groups by, so dashboard queries hit
+      # indexed columns instead of sequential scans (AC 1). One index per
+      # dimension, named by the dimension's position: deterministic and
+      # collision-free across refreshes.
+      Ingestion::SchemaManager.ensure_analytics_indexes!(published_table, dimension_index_specs)
       connection.execute("DROP TABLE #{connection.quote_table_name(staging)}")
+    end
+
+    def dimension_index_specs
+      dataset.dimensions.where(filterable: true).or(dataset.dimensions.where(groupable: true))
+             .order(:position).filter_map do |dimension|
+        next if dimension.field_name.blank?
+
+        { columns: [ dimension.field_name ], name: "idx_ds#{dataset.id}_d#{dimension.position}" }
+      end
     end
 
     def mark_active!

@@ -103,6 +103,10 @@ module Ingestion
         connection.execute(
           "INSERT INTO #{SchemaManager.quoted_table_name(target)} SELECT * FROM #{SchemaManager.quoted_table_name(staging)}"
         )
+        # H-05 — the published content is indexed in the same transaction
+        # (primary-key and cursor columns), so the table is query-ready and
+        # incremental-sync-ready the moment the batch commits.
+        SchemaManager.ensure_analytics_indexes!(target, analytics_index_specs)
       end
 
       SchemaManager.drop_table(staging)
@@ -129,6 +133,10 @@ module Ingestion
           )
         end
         ensure_primary_key_index!(target, keys)
+        # H-05 — the cursor column is indexed alongside the primary key, so
+        # the incremental window shape (keyset reads by cursor) stays
+        # indexed on the published table (AC 2).
+        SchemaManager.ensure_analytics_indexes!(target, analytics_index_specs)
         connection.execute(merge_sql(target, staging, keys))
       end
 
@@ -158,6 +166,24 @@ module Ingestion
     # instead of accumulating duplicates.
     def primary_key_index_name
       "uq_dt#{batch.data_table_id}_pk"
+    end
+
+    # H-05 — the indexes the published analytics table carries beyond the
+    # merge path's unique primary-key index (which merge_publish! creates
+    # itself): the primary-key columns of full-refresh tables (non-unique —
+    # a full refresh never deduplicates) and, for incremental tables, the
+    # cursor column incremental sync reads by (AC 2).
+    def analytics_index_specs
+      specs = []
+      keys = Array(batch.data_table.primary_key_metadata)
+      if keys.present? && !batch.data_table.incremental?
+        specs << { columns: keys, name: "idx_dt#{batch.data_table_id}_pk" }
+      end
+      cursor = batch.data_table.cursor_column
+      if batch.data_table.incremental? && cursor.present?
+        specs << { columns: [ cursor ], name: "idx_dt#{batch.data_table_id}_cursor" }
+      end
+      specs
     end
 
     def merge_sql(target, staging, keys)

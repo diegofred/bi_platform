@@ -4444,3 +4444,112 @@ automated test. For a human spot-check of the highest-value negatives:
 - Local MySQL service remains down (inactive + disabled; needs sudo): the 28
   MySQL-path failures above are environmental and pre-date this item.
 - Next item in §7 order: H-05 — Performance baseline + indexes.
+
+## H-05 — Performance baseline and analytics indexes (2026-12-24)
+
+**Implemented:** Index strategy on the dynamic analytics tables (primary-key
+columns — unique for incremental tables, non-unique for full-refresh — the
+incremental cursor column, and one index per filterable/groupable dimension
+on materialized dataset tables), created idempotently at publish time; plus
+a seeded benchmark (`bin/rails performance:baseline`) measuring dashboard
+query latency (p95 budget 2s), sync latency and the Q-04 statement-timeout
+regression at the documented 1M-row volume, with the baseline recorded in
+the README.
+
+**Changed files and responsibility:**
+- `app/services/ingestion/schema_manager.rb` — new
+  `ensure_analytics_indexes!` (validated identifiers, deterministic names,
+  `IF NOT EXISTS` idempotency); DDL-only, no behavior change to existing
+  methods.
+- `app/services/ingestion/batch_publisher.rb` — full-refresh publish now
+  indexes the PK columns (`idx_dt<id>_pk`, non-unique); incremental publish
+  adds the cursor index (`idx_dt<id>_cursor`) alongside the existing unique
+  PK index (unchanged). Index creation runs inside the publish transaction,
+  so a published table is always indexed.
+- `app/services/data_modeling/dataset_builder.rb` — materialization indexes
+  the filterable/groupable dimension columns (`idx_ds<id>_d<position>`,
+  position-named for determinism) inside the swap transaction.
+- `lib/performance/baseline.rb`, `lib/tasks/performance.rake` — the
+  benchmark harness and task (self-contained connection; creates and drops
+  everything it builds; fails on budget breach or empty query results).
+- `spec/performance/{schema_manager_indexes,published_analytics_indexes,
+  materialized_dataset_indexes,baseline}_spec.rb` — 11 examples: helper
+  validation/idempotency, per-path index matrices, and the seeded benchmark
+  (50k rows in-suite) incl. the timeout regression.
+- `README.md` — "Performance baseline (H-05)" section with the recorded
+  numbers and reproduction steps.
+- `.rubocop.yml` — `spec/performance/**/*` added to the documented
+  RSpec/MultipleExpectations + RSpec/ExampleLength exclusion pattern, plus
+  MultipleMemoizedHelpers and SpecFilePathFormat exclusions (same reasons:
+  multi-part integration outcomes, shared publish-path setup helpers,
+  item-contract path).
+
+**Recorded baseline (1M rows, 10 runs/shape, budget p95 < 2s):** seed ~1.9s;
+KPI filtered aggregate p95 33ms; dimension group-by p95 39ms; filtered
+dimension group-by p95 40ms; sync staging insert (100k rows) ~0.2s; sync
+merge publish (100k rows into the 1M-row table) ~1.0s; pathological query
+cancelled by the 500ms statement timeout at ~0.52s. Budget: MET.
+
+**Validation (commands, exit codes, counts):**
+- `bundle exec rspec spec/performance` → exit 0, 11 examples, 0 failures.
+- `bundle exec rspec spec/services/ingestion spec/services/data_modeling
+  spec/services/query_engine spec/jobs` → 334 examples, 1 failure (the
+  documented environmental MySQL failure; local MySQL service down).
+- `bundle exec rspec` → exit 1, **1456 examples, 28 failures — all 28 the
+  pre-existing environmental MySQL failures** (identical set to the H-04
+  baseline; local MySQL is inactive/disabled and needs sudo to start). The
+  11 new examples pass. No regression introduced.
+- `bundle exec rubocop` → exit 1 with 9 offenses, **all pre-existing** in
+  `spec/requests/security_spec.rb` (verified identical at HEAD via stash);
+  the item introduces 0 new offenses.
+- `bundle exec brakeman --quiet --no-summary` → exit 0; the single
+  "Possible SQL injection" warning on `schema_manager.rb` staging DDL is
+  pre-existing (verified identical at HEAD; the flagged code is I-03's,
+  untouched).
+- `bundle exec bundler-audit check --update` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0 (no new migrations in this item).
+- `bin/rails performance:baseline` → exit 0, budget MET (numbers above).
+
+**Deviations from the contract and reasons:**
+- The item's allowed-files list names "migrations (indexes)", but no
+  migration was added: the metadata tables were already fully indexed by
+  their owning items (verified in `db/schema.rb`), and the analytics tables
+  H-05 targets are runtime DDL (`analytics.dt*` / `analytics.ds*`) that a
+  migration cannot index — the indexes are therefore created by the publish
+  paths themselves. This required touching
+  `schema_manager.rb`/`batch_publisher.rb`/`dataset_builder.rb` (outside
+  the declared file list): the minimal seam where dynamic index DDL can
+  live. Behavior of prior items is preserved (their focused suites pass;
+  the merge path's unique PK index contract is unchanged).
+- `.rubocop.yml` outside the allowed list: follows the documented
+  exclusion pattern every integration area already has (H-04 precedent).
+
+**Interface/permission/dependency changes:** none (no new gems; no policy
+or route changes; the only new interface is the internal
+`SchemaManager.ensure_analytics_indexes!` this item's contract declares).
+
+**Manual-check steps:**
+1. Preconditions: local PostgreSQL running (`pg_isready`); app migrated.
+2. Run `bin/rails performance:baseline` → the task prints the baseline
+   table, ends with `budget p95 2000 ms -> MET`, and exits 0; the
+   `analytics.benchmark_orders` table does not exist afterwards
+   (`psql -c '\dt analytics.*'` shows no benchmark table).
+3. In the app, sync a data table (full refresh) and inspect
+   `psql -c "\d analytics.dt<id>"` → indexes `idx_dt<id>_pk` (and
+   `idx_dt<id>_cursor` for an incremental table) exist; re-running the sync
+   does not duplicate them.
+4. Materialize a dataset with dimensions and inspect
+   `psql -c "\d analytics.ds<id>"` → one `idx_ds<id>_d<position>` index per
+   filterable/groupable dimension; a dimension with both flags off has none.
+
+**Open items / follow-ups:**
+- The recorded volumes remain the documented assumption (1M rows/org table,
+  plan §25.2 #2 decision default) until the owner provides real numbers;
+  re-run `bin/rails performance:baseline` when they land.
+- Pre-existing (not this item): 28 environmental MySQL failures (local
+  MySQL down), 9 rubocop offenses in `spec/requests/security_spec.rb`, the
+  `expression_validator_spec.rb` lazy-load NameError when run in isolation
+  (Zeitwerk fragility, passes in the full suite), and the single brakeman
+  warning on I-03's staging DDL.
+- Next item in §7 order: H-07 — End-to-end acceptance (§28 flow). H-06
+  remains blocked on the staging-platform decision.

@@ -48,6 +48,7 @@ RSpec/MultipleExpectations:
     - 'spec/system/**/*'
     - 'spec/models/**/*'
     - 'spec/security/**/*'
+    - 'spec/performance/**/*'
 
 RSpec/ExampleLength:
   Exclude:
@@ -65,6 +66,21 @@ RSpec/ExampleLength:
     - 'spec/system/**/*'
     - 'spec/models/**/*'
     - 'spec/security/**/*'
+    - 'spec/performance/**/*'
+
+# The H-05 performance specs assert multi-part outcomes (index matrices per
+# publish path, seeded benchmark results with budget, sync latency and the
+# timeout regression) in one example, and share the publish-path setup
+# helpers across examples.
+RSpec/MultipleMemoizedHelpers:
+  Exclude:
+    - 'spec/performance/**/*'
+
+# The H-05 performance specs live under spec/performance (the item's
+# contract) while describing the ingestion/modeling classes they exercise.
+RSpec/SpecFilePathFormat:
+  Exclude:
+    - 'spec/performance/**/*'
 
 # Connector SSRF specs (D-07) stub the guard's private DNS resolver to prove
 # hostname-based SSRF/rebinding behavior without live DNS lookups; the

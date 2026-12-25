@@ -114,6 +114,42 @@ Publication rules (plan §5.2/§9.2):
 - These tables are runtime DDL, not Rails migrations; `bin/rails db:drop`
   removes them with the databases.
 
+## Performance baseline (H-05)
+
+Analytics tables are indexed at publish time (runtime DDL, like the tables
+themselves): the primary-key columns (unique for incremental tables, which
+merge by primary key; non-unique for full-refresh tables), the incremental
+cursor column, and — on materialized dataset tables — one index per
+filterable/groupable dimension (`idx_ds<id>_d<position>`).
+
+The recorded baseline (recorded assumption until the owner provides volumes:
+**1M rows per org/table**, plan §25.2 #2 decision default; budget: **p95 <
+2s** locally for dashboard queries):
+
+| Measurement (1M rows, 10 runs/shape) | Result |
+|---|---|
+| Seed (generate_series + indexes + ANALYZE) | ~1.9s |
+| KPI filtered aggregate | p50 33ms / p95 33ms |
+| Dimension group-by | p50 39ms / p95 39ms |
+| Filtered dimension group-by | p50 40ms / p95 40ms |
+| Sync: staging insert (100k rows) | ~0.2s |
+| Sync: merge publish (100k rows into 1M-row table) | ~1.0s |
+| Statement timeout regression | pathological query cancelled at ~0.52s (500ms timeout) |
+
+Reproduce it:
+
+```
+bin/rails performance:baseline
+```
+
+The task seeds `analytics.benchmark_orders` (dropped afterwards), measures
+the three dashboard query shapes the report builder emits on a read-only
+session with the Q-04 statement timeout, the incremental publish shape
+(staging insert + primary-key merge), and verifies the timeout still cancels
+a pathological query under load. It exits non-zero when the p95 budget is
+exceeded. `spec/performance` runs the same harness at a smaller documented
+volume (50k rows) inside the test suite.
+
 ## Cleanup
 
 - Drop the local databases: `bin/rails db:drop`.
