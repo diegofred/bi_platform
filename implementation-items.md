@@ -1262,6 +1262,11 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] H-05 — Performance baseline + indexes.
 - [x] H-06 — Backup/restore, deploy docs, staging (unblocked: VPS with Docker).
 - [x] H-07 — End-to-end acceptance (§28 flow).
+- [ ] SD-01 — Sample CSV data files (see §9 for the item blocks).
+- [ ] SD-02 — Seeds: sample CSV data source ingested.
+- [ ] SD-03 — Seeds: demo dataset + dimensions/metrics materialized.
+- [ ] SD-04 — Chart evidence: one report per visualization type, screenshots.
+- [ ] SD-05 — Chart manual document with embedded evidence.
 ```
 
 Notes on ordering:
@@ -1312,7 +1317,159 @@ Notes on ordering:
 
 ---
 
-## 9. Handoff report
+## 9. Post-MVP batch: demo data and chart manual (SD-01..SD-05)
+
+Owner request (2026-12-25): sample data sources in CSV loaded through the
+seeds, then a manual with screenshot evidence for every visualization type
+the app provides (`Report::VISUALIZATION_TYPES`: table, kpi, bar, line, pie,
+donut, area — 7 types, R-03/R-04). Guardrails inherited from §1: no new
+gems, no production code outside `db/seeds.rb` and `db/seeds_data/`, seeds
+stay idempotent and development-only (`Rails.env.local?`), tenant/security
+contracts untouched. Screenshots are captured with the Playwright MCP
+against the local server (web + Sidekiq running, README steps 7–8) — an
+environment prerequisite of SD-04/SD-05, not a repository dependency.
+
+#### SD-01 — Sample CSV data files
+
+- **Responsibility:** deterministic, chart-friendly sample CSV files under
+  `db/seeds_data/`: `sales_transactions.csv` (order_id, order_date,
+  region, category, product, units, unit_price, amount — a few hundred
+  rows across ≥4 regions, ≥3 categories, ≥12 months so every chart type
+  has meaningful shape) and `sales_targets.csv` (region, month, target
+  amount — for a second dataset/KPI comparison). Files committed to the
+  repository; sizes well under the upload limits
+  (`CsvUploadStore::MAX_FILE_BYTES`, `MAX_ROWS`).
+- **Cohesion:** one data-authoring slice; no code.
+- **Files:** `db/seeds_data/*.csv`.
+- **Prerequisites:** none. **Dependents:** SD-02.
+- **Unknowns:** none. **Status:** ready.
+- **Acceptance criteria:**
+  1. Both files parse with `CSV.foreach` and every row has the same column
+     count as the header; values are typed as the ingestion infers them
+     (dates ISO 8601, numerics plain).
+  2. Content is deterministic (no randomness), so re-seeding reproduces
+     identical analytics tables.
+- **Validation:** a small `bin/rails runner` check parses both files and
+  prints row counts + distinct regions/categories/months.
+- **Contract:** outputs = the two CSVs; rollback = delete the files.
+
+#### SD-02 — Seeds: sample CSV data source ingested
+
+- **Responsibility:** extend `db/seeds.rb`: in the dev organization, create
+  (idempotently) a `csv`-adapter DataSource "Sample Sales CSV", store
+  `sales_transactions.csv` through `CsvUploadStore.store`, set the
+  configuration the upload controller would set (`file_token`,
+  `original_filename`, `table_name` via `Connectors::Csv.derive_table_name`),
+  and run `CsvUploadIngestionJob.perform_now` so discovery + selection +
+  sync happen synchronously (seeds cannot rely on a running Sidekiq).
+  Re-running the seed must not duplicate rows or batches: if a DataTable
+  with the derived name already exists and its analytics table is
+  populated, skip the re-ingestion (or re-sync only when the file changed).
+- **Cohesion:** one ingestion slice through the real I-04 pipeline.
+- **Files:** `db/seeds.rb`.
+- **Prerequisites:** SD-01, dev login seed (owner@bi.local, commit 02665cc).
+  **Dependents:** SD-03.
+- **Unknowns:** none. **Status:** ready.
+- **Acceptance criteria:**
+  1. `bin/rails db:seed` twice in a row: the second run changes nothing
+     (same DataTable, no new IngestionBatch/SyncJob, row counts equal).
+  2. After seeding, the DataTable for the sample file exists with inferred
+     typed columns, `selected_for_ingestion: true`, and its
+     `analytics.dt<id>` table holds every CSV row.
+  3. The uploaded file is deleted by the pipeline's cleanup hook (terminal
+     batch), so no CSV copy lingers under `tmp/csv_uploads`.
+- **Validation:** `bin/rails db:seed`; then a `bin/rails runner` check
+  printing the DataTable, its column metadata, the SyncJob status and the
+  analytics row count; run the seed twice to prove idempotence.
+- **Contract:** outputs = seeded source + ingested table; rollback =
+  `bin/rails db:drop` (dev data is disposable).
+
+#### SD-03 — Seeds: demo dataset + dimensions/metrics materialized
+
+- **Responsibility:** extend `db/seeds.rb`: create (idempotently) the
+  dataset "Sales (sample)" over the SD-02 DataTable, materialize it
+  synchronously (`MaterializeDatasetJob.perform_now` — the S-04 recorded
+  default), and define the semantic model: dimensions region, category,
+  product, order_date; metrics revenue (SUM amount), units (SUM units),
+  orders (COUNT). Optionally a second dataset over `sales_targets.csv` if
+  SD-02 ingests it; otherwise targets stay a manual-upload exercise.
+- **Cohesion:** one modeling slice over the seeded table.
+- **Files:** `db/seeds.rb`.
+- **Prerequisites:** SD-02. **Dependents:** SD-04.
+- **Unknowns:** none. **Status:** ready.
+- **Acceptance criteria:**
+  1. The dataset's status is `active` with a materialized `analytics.ds<id>`
+     table holding the joined/typed content.
+  2. The four dimensions and three metrics exist and the dataset's
+     validate path reports the model valid.
+  3. Idempotent: re-running the seed does not duplicate dimensions,
+     metrics or dataset versions.
+- **Validation:** `bin/rails db:seed` twice; `bin/rails runner` check
+  printing dataset status, dimension/metric names, and the materialized
+  table's row count.
+- **Contract:** outputs = a report-ready semantic model; rollback = as
+  SD-02.
+
+#### SD-04 — Chart evidence: one report per visualization type
+
+- **Responsibility:** with the local server + worker running (README steps
+  7–8) and the SD-03 model seeded, drive the real UI with the Playwright
+  MCP: sign in as the dev user, and for each of the 7 visualization types
+  (table, kpi, bar, line, pie, donut, area) build a report in the Report
+  Builder over "Sales (sample)" — choosing fields that make the type
+  meaningful (e.g. bar/line/area: region or month × revenue; pie/donut:
+  category × revenue; KPI: total revenue with `format: number`; table:
+  region + category + revenue) — run it, and screenshot the rendered
+  result into `docs/report-charts/<type>.png` (full-page or the chart
+  region; consistent viewport across shots).
+- **Cohesion:** one evidence-capture slice; no code changes.
+- **Files:** `docs/report-charts/*.png` (7 screenshots).
+- **Prerequisites:** SD-03; local web + Sidekiq running; Playwright MCP
+  available in the session. **Dependents:** SD-05.
+- **Unknowns:** none. **Status:** ready.
+- **Acceptance criteria:**
+  1. Seven PNGs exist, one per type, each showing the rendered report
+     (chart visible, not the builder form).
+  2. Every report is a real saved report in the dev organization (created
+     through the UI), so the manual's steps are reproducible.
+- **Validation:** the screenshots exist and are non-trivial in size; the
+  runner lists the created reports with their types.
+- **Contract:** outputs = screenshot evidence; rollback = delete the PNGs
+  (and optionally the reports).
+
+#### SD-05 — Chart manual document with embedded evidence
+
+- **Responsibility:** write `docs/report-charts-manual.md`: for each of the
+  7 types — what it is, when to use it, which fields/options the builder
+  offers for it (the `Report::VISUALIZATION_OPTIONS` allowlist: title,
+  legend, x/y axis titles for the cartesian types; format + decimals for
+  the KPI), the exact builder steps used with the sample data, and the
+  embedded screenshot from SD-04. Include an intro (how the sample data
+  was seeded), a per-type section, and a closing dashboard note (widgets
+  reuse the same rendering path). Every claim about behavior must match
+  the code (ChartDataBuilder rules: category axis from the first
+  non-numeric column, one series per numeric column, pie slices per row).
+- **Cohesion:** one documentation slice.
+- **Files:** `docs/report-charts-manual.md`, `README.md` (a one-line
+  pointer).
+- **Prerequisites:** SD-04. **Dependents:** none.
+- **Unknowns:** none. **Status:** ready.
+- **Acceptance criteria:**
+  1. All 7 types documented with an embedded image that renders (relative
+     path into `docs/report-charts/`).
+  2. Builder steps are numbered and reproducible against the seeded data.
+  3. README links to the manual.
+- **Validation:** render check (paths resolve), rubocop unaffected
+  (markdown), full suite still green (no code changed).
+- **Contract:** outputs = the manual; rollback = delete the document.
+
+Batch order: **SD-01 → SD-02 → SD-03 → SD-04 → SD-05** (strictly linear;
+each consumes the previous one's output). One item per run, one commit per
+item, evidence appended to `docs/evidence.md` per the standing rules.
+
+---
+
+## 10. Handoff report
 
 - **Proposed item count:** 50 (F:3, T:4, D:7, I:10, S:5, Q:6, R:8, H:7).
 - **Ready items:** 49.
