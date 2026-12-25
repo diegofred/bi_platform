@@ -153,3 +153,21 @@ volume (50k rows) inside the test suite.
 ## Cleanup
 
 - Drop the local databases: `bin/rails db:drop`.
+
+## Staging deployment (H-06)
+
+Staging runs on a VPS with Docker (owner decision, 2026-12-24): the plan
+§22.2 topology — web, Sidekiq worker, PostgreSQL, Redis — behind a
+TLS-terminating Caddy proxy. See `docs/operations.md` for the deploy
+procedure, secret management (`deploy/.env`, gitignored), the rehearsed
+backup/restore procedure (`backups:*` rake tasks), and the rollback
+procedures (application and data axes; the dry-run is recorded there).
+
+Local rehearsal of the containerized stack (no VPS needed):
+
+```sh
+cp deploy/env.staging.example deploy/.env   # fill in the values
+docker compose -f deploy/docker-compose.staging.yml --env-file deploy/.env up -d --build
+docker compose -f deploy/docker-compose.staging.yml --env-file deploy/.env run --rm web bin/rails db:prepare
+curl -k https://localhost/up                # Caddy internal TLS for localhost
+```

@@ -90,6 +90,9 @@ production:
     database: bi_platform_production
     username: bi_platform
     password: <%= ENV["BI_PLATFORM_DATABASE_PASSWORD"] %>
+    # Deploy config (H-06): the containerized stack reaches PostgreSQL at the
+    # `postgres` service; unset (localhost socket) outside containers.
+    host: <%= ENV["BI_PLATFORM_DATABASE_HOST"] %>
   cache:
     <<: *primary_production
     database: bi_platform_production_cache

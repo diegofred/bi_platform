@@ -1260,7 +1260,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] H-03 — Rate limiting + payload limits.
 - [x] H-04 — Security test suite (§19.2 matrix).
 - [x] H-05 — Performance baseline + indexes.
-- [ ] H-06 — Backup/restore, deploy docs, staging (unblocked: VPS with Docker).
+- [x] H-06 — Backup/restore, deploy docs, staging (unblocked: VPS with Docker).
 - [x] H-07 — End-to-end acceptance (§28 flow).
 ```
 

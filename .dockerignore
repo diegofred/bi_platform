@@ -1,0 +1,16 @@
+# Keep the build context small and secret-free: only what the image needs.
+.git
+.github
+docs
+spec
+log
+tmp
+storage
+vendor/bundle
+node_modules
+deploy
+*.md
+.env*
+Dockerfile
+.dockerignore
+config/master.key

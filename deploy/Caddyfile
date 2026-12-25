@@ -1,0 +1,11 @@
+# H-06 — Caddy reverse proxy: terminates TLS for the staging domain and
+# proxies to the web container. Caddy obtains and renews certificates
+# automatically (ACME for a public domain; internal PKI for `localhost`
+# during the local rehearsal).
+{$STAGING_DOMAIN} {
+	encode gzip
+
+	# The Rails app is the only backend; /up is the health endpoint the
+	# platform's own health checks (and any external monitor) use.
+	reverse_proxy web:3000
+}

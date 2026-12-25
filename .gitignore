@@ -29,3 +29,7 @@
 
 # Ignore local Kamal/deploy artifacts if reintroduced.
 /.kamal
+
+# Ignore the staging host's secret env file (H-06); keep the template.
+/deploy/.env*
+!/deploy/.env.example

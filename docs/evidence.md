@@ -4643,3 +4643,119 @@ gems, no policy, route or production-code changes).
   staging DDL.
 - Next item in §7 order: **H-06** — Backup/restore, deployment docs, staging
   deploy (the last unchecked item).
+
+## H-06 — Backup/restore, deployment docs, staging deploy (2026-12-25)
+
+**What was implemented:** the release-readiness operations slice, unblocked
+by the owner's staging decision (2026-12-24: VPS with Docker). A rehearsed
+backup/restore procedure (`backups:*` rake tasks over one pg_dump
+custom-format archive covering metadata + raw/staging/analytics), the
+containerized staging stack (multi-stage Dockerfile, compose topology per
+plan §22.2: web + worker + postgres + redis behind a TLS-terminating Caddy
+proxy), secret management via a gitignored `deploy/.env` on the host, the
+deployment/operations documentation (`docs/operations.md`), and both
+rollback procedures (application and data axes) with the dry-run recorded.
+
+**Changed files and responsibility:**
+- `lib/tasks/backups.rake` (new) — `backups:dump` (custom-format archive of
+  the environment's whole database), `backups:verify` (archive TOC), and
+  `backups:restore` (into an existing empty database; refuses the connected
+  database; `--no-owner --role` so the app role takes ownership). Connection
+  args are passed only when database.yml carries them (the local peer-auth
+  setup passes none).
+- `Dockerfile`, `.dockerignore` (new) — multi-stage build (gems + assets
+  precompiled with `SECRET_KEY_BASE_DUMMY=1` in the builder; runtime ships
+  only shared libs + postgresql-client for the backup tasks + curl/procps
+  for health checks; non-root user; migrations never run on boot).
+- `deploy/docker-compose.staging.yml`, `deploy/Caddyfile`,
+  `deploy/env.staging.example` (new) — the §22.2 topology with health
+  checks on every service, Caddy TLS (ACME on the VPS, internal CA for the
+  localhost rehearsal), secrets only from the gitignored `deploy/.env`.
+- `docs/operations.md` (new) — topology, env/secret management, deploy
+  procedure (controlled migrations as an explicit `db:prepare` step),
+  backup schedule + rehearsed restore procedure with the recorded output,
+  both rollback procedures with the dry-run record, operational notes
+  (logs/metrics/limits/monitoring), and the secrets gate.
+- `README.md` — staging section pointing at `docs/operations.md` with the
+  local rehearsal commands.
+- `config/database.yml` — production block gains
+  `host: <%= ENV["BI_PLATFORM_DATABASE_HOST"] %>` (containers reach the
+  `postgres` service; unset → localhost socket, behavior-preserving).
+- `.gitignore` — `/deploy/.env*` (keep the template).
+
+**Deviations from the contract and reasons:**
+- `config/database.yml` and `.gitignore` are not in the item's named file
+  list ("docs/operations.md, backup scripts/rake tasks, deploy config,
+  README updates"); both are deploy configuration the topology requires
+  (the containerized database host; the secret env file's ignore rule for
+  AC 3). Behavior of prior items is unchanged (full suite green).
+- The staging deploy itself was rehearsed locally (Docker is available on
+  the development host); the VPS deploy is the same documented commands
+  with the real domain/tag. Recorded as such in `docs/operations.md`.
+
+**Validation commands (exit codes, counts):**
+- Restore rehearsal (2026-12-25): `bin/rails backups:dump` → exit 0
+  (96,698-byte archive of `bi_platform_development`); `backups:verify` →
+  exit 0 (`pg_restore --list` OK); `createdb bi_platform_restore_rehearsal`
+  + `backups:restore` → exit 0; app against the restored DB:
+  `orgs=7 users=1 datasets=3 reports=1`, 1 analytics table, `/up` → 200
+  `{"status":"ok","postgresql":"ok","redis":"ok"}`, root → 302. (AC 1)
+- Staging smoke check (2026-12-25, local Docker): `docker build` → exit 0;
+  compose up → postgres/redis healthy, web healthy (`curl /up` inside),
+  worker healthy (`pgrep sidekiq`); `db:prepare` → exit 0 (created the
+  production, cache and cable databases); `http://localhost/up` → 308 to
+  HTTPS; `https://localhost/up` → 200 with the same body; certificate
+  issuer "Caddy Local Authority" (internal CA for the localhost rehearsal);
+  `SmokeJob.perform_async` → processed by the worker with the H-02
+  structured JSON log + correlation id. (AC 2)
+- Rollback dry-run (2026-12-25): image retagged
+  `bi-platform:staging-previous`, `deploy/.env` re-pointed, `up -d`
+  recreated web + worker on the previous tag, both healthy, `/up` → 200
+  over TLS. (AC 2 rollback dry-run)
+- `bundle exec rspec` → exit 0, **1457 examples, 0 failures**.
+- `bundle exec rubocop` → the item's files: 0 offenses (backups.rake
+  autocorrected once for array-literal spacing). Remaining 9 offenses are
+  the pre-existing `spec/requests/security_spec.rb` ones (H-04's file).
+- `bundle exec brakeman --no-progress` → the same single pre-existing
+  medium-confidence warning on I-03's staging DDL (untouched here).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- Secrets gate (AC 3): `git grep` for private keys / master-key content
+  over non-spec non-docs paths → clean; `git status deploy/` → only
+  Caddyfile, compose file, env template (the real `.env` is gitignored and
+  was removed after the rehearsal).
+- `bin/rails db:migrate` → no new migrations in this item.
+
+**Interface/permission/dependency changes:** none (no new gems; no policy,
+route or production-code changes; the only production-config change is the
+host env read in the production database block, unset in all existing
+environments).
+
+**Manual-check steps:**
+1. Preconditions: Docker running; the repository checkout on the host.
+2. `cp deploy/env.staging.example deploy/.env`, set `STAGING_DOMAIN=localhost`,
+   a password, and the master key; `docker compose -f
+   deploy/docker-compose.staging.yml --env-file deploy/.env up -d --build`;
+   after ~30s all five services show healthy/running.
+3. `docker compose ... run --rm web bin/rails db:prepare` → creates the
+   production/cache/cable databases; `curl -k https://localhost/up` → 200
+   `{"status":"ok","postgresql":"ok","redis":"ok"}` (HTTP → 308 redirect).
+4. Worker smoke: `docker compose ... run --rm web bin/rails runner
+   "SmokeJob.perform_async"`, then `docker compose ... logs worker` shows
+   `class=SmokeJob ... done`.
+5. Backup/restore rehearsal: follow `docs/operations.md` §4.2 exactly —
+   dump, verify, restore into a fresh database, serve it, compare counts.
+6. Rollback dry-run: follow `docs/operations.md` §5.1 with any previous
+   image tag.
+
+**Open items / follow-ups:**
+- The first real VPS deploy (provision the host, transfer `deploy/.env`
+  and the master key out of band, point `STAGING_DOMAIN` at the real
+  domain) is the owner's operational step; the documented procedure and
+  the rehearsed mechanics are in place.
+- Nightly backup cron on the VPS + off-host archive copies (§4.1) once the
+  host exists; retention policy revisits plan §25.2 #5.
+- Resource limits per container (§6) once the VPS sizing is known.
+- Pre-existing (not this item): 9 rubocop offenses in
+  `spec/requests/security_spec.rb`; the single brakeman warning on I-03's
+  staging DDL.
+- §7 build order is now fully checked: all 50 items complete.
