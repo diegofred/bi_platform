@@ -5121,3 +5121,109 @@ deprecated `Turbo.setConfirmMethod`; `public/favicon.ico` added (console
 404). Remaining open items are pre-existing data/seed questions for the
 owner (CSV `file_token` stored in configuration rather than credentials;
 the seeded `owner@bi.local` membership role is `admin`, not `owner`).
+
+## SD-04 — Chart evidence A: table, kpi, bar, line (2026-12-27)
+
+**What was implemented:** evidence-capture slice, no code changes. With the
+local web server running (PostgreSQL + Redis as local services) and the
+SD-03 "Sales (sample)" model seeded (dataset 4, active, materialization
+succeeded, 432 rows), drove the real Report Builder UI with the Playwright
+MCP as `owner@bi.local` (Dev Organization) and created, ran and captured
+four saved reports at a consistent 1440×900 viewport:
+
+| Report (id) | Type | Definition | Run result | Screenshot |
+|---|---|---|---|---|
+| Sales by region and category (table) (2) | table | dims Category, Region; metric Revenue | 12 rows (12 ms) | `docs/report-charts/table.png` |
+| Total revenue (kpi) (3) | kpi | metric Revenue; title "Total revenue" | 1 row (28 ms) → `480,037.74` | `docs/report-charts/kpi.png` |
+| Revenue by region (bar) (4) | bar | dim Region; metric Revenue; title "Revenue by region" | 4 rows (28 ms), ECharts canvas 1021×360 | `docs/report-charts/bar.png` |
+| Revenue by order date (line) (5) | line | dim Order date; metric Revenue; sort Order date asc; title "Revenue by order date" | 336 rows (31 ms), ECharts canvas 1021×360 | `docs/report-charts/line.png` |
+
+All four are real saved reports in the dev organization (created through
+the UI form round trip), so the manual's builder steps are reproducible.
+
+**Changed files and responsibility:**
+- `docs/report-charts/table.png`, `kpi.png`, `bar.png`, `line.png` —
+  rendered-result screenshots (Results card of the report show page after
+  Run; chart visible, not the builder form). New directory.
+
+**Deviations from the contract and reasons:**
+1. "line (order_date by month × revenue)": the Q-01 DSL has no date
+   bucketing/granularity concept (no date_trunc anywhere in `app/`), so
+   "by month" is not expressible through the builder. The line report
+   groups by the raw `order_date` dimension; an `Order date asc` sort was
+   added through the builder's Add-sort row so the trend is chronological
+   (without it the unsorted category axis reads as noise). No code changes
+   were allowed in this item; a date-granularity feature would be a new
+   engine item, not evidence.
+2. KPI "`format: number`": the builder form exposes no format field for
+   kpi (only title; format/decimals are not rendered by
+   `reports/_form.html.erb`). The thousands-delimited rendering comes from
+   the Revenue metric's seeded `format: "number"` via ChartDataBuilder's
+   per-metric fallback, which satisfies the intent without report options.
+3. Capture workaround (not a code change): clicking "Run report" in the
+   browser triggers Turbo Drive's "Form responses must redirect to another
+   location" console error and the page does not update, because
+   `ReportsController#run` renders `:show` with a 200 instead of
+   redirecting (same for Export CSV). The runs did execute server-side.
+   For capture, the run form was submitted natively
+   (`form.submit()` with `data-turbo="false"`) to get a full page load.
+   Flagged as a follow-up below; fixing it is outside this item's
+   allowed files.
+
+**Validation commands and results:**
+- Screenshots: 4 PNGs exist and are non-trivial — table.png 44,310 B
+  (1089×676), kpi.png 15,363 B (1104×263), bar.png 20,889 B (1089×587),
+  line.png 42,933 B (1089×587); visually verified (real data, chart
+  rendered, same viewport).
+- Report listing (`rails runner`): the four reports above with
+  visualization types table/kpi/bar/line, all `active`, dataset
+  "Sales (sample)".
+- `bundle exec rspec` (full suite) → exit 1: 1493 examples, 28 failures —
+  all 28 are `Mysql2::Error::ConnectionError` environmental failures
+  (local MySQL service down; D-04 suite), identical to the recorded
+  pre-change baseline. 0 new failures. PostgreSQL and Redis (the services
+  this item uses) are up (`pg_isready`, `redis-cli ping`).
+- `bundle exec rubocop` → exit 1: 9 offenses, all pre-existing in
+  `spec/requests/security_spec.rb` (untouched; recorded baseline).
+- `bundle exec brakeman` → exit 3: 1 warning, the pre-existing I-03
+  staging-DDL interpolation warning (4 ignored; recorded baseline).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- Diff review: only `docs/report-charts/*.png` plus the two progress
+  artifacts changed; no code, no gems, no interface/permission changes.
+
+**Manual-check steps (reproducible without reading the code):**
+1. Preconditions: PostgreSQL and Redis running locally; `bin/rails
+   db:seed` applied (dev user + Sales (sample)); web server on
+   `localhost:3000` (README steps 7–8).
+2. Sign in at `/session/new` as `owner@bi.local` / `dev-password-1`.
+3. Reports → New report: name "Sales by region and category (table)",
+   dataset "Sales (sample)", check dimensions Category and Region and
+   metric Revenue, Create. On the report page click Run report → the
+   Results card shows a 12-row table (Category, Region, Revenue).
+4. New report: name "Total revenue (kpi)", dataset Sales (sample),
+   visualization kpi, title "Total revenue", metric Revenue only, Create,
+   Run → the Results card shows the KPI `480,037.74`.
+5. New report: name "Revenue by region (bar)", visualization bar, title
+   "Revenue by region", dimension Region, metric Revenue, Create, Run →
+   a bar chart with one bar per region (South, West, North, East).
+6. New report: name "Revenue by order date (line)", visualization line,
+   title "Revenue by order date", dimension Order date, metric Revenue,
+   Add sort → field "Order date", direction asc, Create, Run → a
+   chronological line chart across 2025 (336 daily points).
+7. Compare each rendered result with `docs/report-charts/<type>.png`.
+
+**Open items / follow-ups:**
+- **Turbo bug (R-01 follow-up, pre-existing):** `reports#run` (and the
+  export path) render HTML with 200 for a `button_to` POST; Turbo Drive
+  requires a redirect, so in a real browser the Run/Export buttons log
+  "Form responses must redirect to another location" and the UI never
+  shows the result (the query still executes). Suggested fix: redirect
+  after run (e.g. back to the report path with the result in flash or a
+  dedicated run result param) or mark the forms non-Turbo.
+- Date granularity (month bucketing) for time dimensions is not supported
+  by the Q-01 DSL; if the manual (SD-09) needs "by month" wording, either
+  document the daily grouping or raise a new engine item.
+- Pre-existing baseline (unchanged): 28 environmental MySQL failures
+  (local MySQL service down), 9 rubocop offenses in
+  `spec/requests/security_spec.rb`, 1 brakeman warning on I-03's staging
+  DDL.
