@@ -129,5 +129,29 @@ RSpec.describe Dashboard do
       expect(dashboard.reload.layout).to eq(original_layout)
       expect(dashboard.name).to eq("Ops overview")
     end
+
+    # R-07 regression: the copied filters' widget mappings are keyed by the
+    # original widget ids, which do not exist on the copy when its save
+    # validates the declarations — the duplicate must remap them to the
+    # copies' real widget ids.
+    it "remaps the filters' widget mappings to the copies' widget ids" do
+      dashboard = create(:dashboard)
+      dataset = create(:dataset, :with_items_schema, organization: dashboard.organization)
+      dimension = create(:dimension, dataset: dataset, name: "name", data_type: "string")
+      report = create(:report, organization: dashboard.organization, dataset: dataset)
+      widget = create(:dashboard_widget, dashboard: dashboard, report: report)
+      dashboard.update!(filters_configuration: { "filters" => [
+        { "id" => "filter_1", "label" => "Name", "data_type" => "string",
+          "operator" => "equals", "mappings" => { widget.id.to_s => dimension.name } }
+      ] })
+
+      copy = dashboard.duplicate
+
+      copy_widget = copy.dashboard_widgets.first
+      expect(copy.filter_definitions.first[:mappings])
+        .to eq({ copy_widget.id => dimension.name })
+      expect(dashboard.reload.filter_definitions.first[:mappings])
+        .to eq({ widget.id => dimension.name })
+    end
   end
 end

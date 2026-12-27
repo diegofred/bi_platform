@@ -1267,7 +1267,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] SD-03 — Seeds: demo dataset + dimensions/metrics materialized.
 - [x] SD-04 — Chart evidence A: table, kpi, bar, line screenshots (see §9).
 - [x] SD-05 — Chart evidence B: pie, donut, area screenshots.
-- [ ] SD-06 — Feature evidence: dashboards, widgets, filters, screenshots.
+- [x] SD-06 — Feature evidence: dashboards, widgets, filters, screenshots (see §9).
 - [ ] SD-07 — Feature evidence: run/export, data sources, upload, syncs.
 - [ ] SD-08 — Feature evidence: modeling surfaces, tenant context, memberships.
 - [ ] SD-09 — User manual part 1: chart sections with embedded evidence.

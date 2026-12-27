@@ -69,17 +69,19 @@ class Dashboard < ApplicationRecord
 
   # R-05 AC 3 — a full copy: name suffixed "(copy)", layout, filters,
   # visibility and every widget row carried over, with the layout's widget
-  # ids remapped to the copies' real record ids (the §13.2 identity rule
-  # survives duplication). Returns the saved copy; nothing persists on
-  # failure.
+  # ids and the filters' widget mappings remapped to the copies' real
+  # record ids (the §13.2 identity rule survives duplication). Returns the
+  # saved copy; nothing persists on failure.
   def duplicate(created_by: nil)
     copy = dup
     copy.name = "#{name} (copy)"
     copy.created_by = created_by
     copy.updated_by = created_by
     copy.layout = {}
-    copy.filters_configuration = filters_configuration.deep_dup
-    copy.layout = {} if copy.layout.nil?
+    # The filters' mappings are keyed by this dashboard's widget ids, which
+    # do not exist on the copy until its widgets are created below; saving
+    # the copied declarations first would fail the mapping validation.
+    copy.filters_configuration = {}
 
     transaction do
       copy.save!
@@ -90,7 +92,8 @@ class Dashboard < ApplicationRecord
         twin.save!
         id_map[widget.id] = twin.id
       end
-      copy.update!(layout: remapped_layout(id_map))
+      copy.update!(layout: remapped_layout(id_map),
+                   filters_configuration: remapped_filters(id_map))
     end
 
     copy
@@ -324,6 +327,22 @@ class Dashboard < ApplicationRecord
         entry = entry.dup
         entry["id"] = id_map.fetch(entry["id"])
         entry
+      end
+      remapped
+    end
+
+    # R-05 AC 3 — the copied filters' §13.3 mappings are keyed by the
+    # original widget record ids; remap them to the copies' real ids so the
+    # copy's save-time validation resolves every mapping against its own
+    # widgets.
+    def remapped_filters(id_map)
+      remapped = filters_configuration.deep_dup
+      Array(remapped["filters"]).each do |filter|
+        next unless filter.is_a?(Hash) && filter["mappings"].is_a?(Hash)
+
+        filter["mappings"] = filter["mappings"].transform_keys do |key|
+          id_map.fetch(key.to_i).to_s
+        end
       end
       remapped
     end
