@@ -4902,3 +4902,93 @@ routes/policies touched; the seed only drives the existing I-06 job).
   I-03's staging DDL.
 - Next: SD-03 creates the "Sales (sample)" dataset over this DataTable,
   materializes it synchronously and defines the 4 dimensions + 3 metrics.
+
+## SD-03 — Seeds: demo dataset + dimensions/metrics materialized (2026-12-27)
+
+**What was implemented:** `db/seeds.rb` now creates (idempotently) the
+dataset "Sales (sample)" (slug `sales-sample`) over the SD-02
+`sdsales_transactions` DataTable — definition `{"source_tables" => [<dt id>]}`,
+`created_by` the dev owner — materializes it synchronously through
+`MaterializeDatasetJob.perform_now` (the S-04 recorded default), and defines
+the semantic model: dimensions Region(region,string), Category(category,
+string), Product(product,string), Order date(order_date,date) at positions
+0–3; metrics Revenue(amount,SUM), Units(units,SUM), Orders(order_id,COUNT),
+all `format: number`. Re-materialization is skipped when the dataset is
+already `active` and `analytics.ds<id>` holds every source row, so a re-seed
+adds no DatasetMaterialization event either.
+
+**Changed files:** `db/seeds.rb` only (SD-03 block appended after the SD-02
+block; SD-02 behavior untouched).
+
+**Deviations from the contract:** none. Allowed files respected; no gems, no
+production code outside the seeds; tenant/security contracts untouched (the
+dataset is created through the S-01 model, whose definition validation
+resolves source tables against the organization's own DataTables). The
+optional second dataset over `sales_targets.csv` was not built: SD-02 does
+not ingest targets (per its recorded scope), so targets stay the
+manual-upload exercise, as the item itself specifies.
+
+**Validation (commands, exit codes, counts):**
+- `pg_isready` → accepting connections; `redis-cli ping` → PONG (run
+  prerequisites).
+- `bin/rails db:seed` → exit 0 (three runs total).
+- `bin/rails runner` state check after run 1: dataset id=4, slug
+  `sales-sample`, status=active, strategy=materialized_table, version=1,
+  definition `{"source_tables" => [5]}`; 1 DatasetVersion; 4 dimensions +
+  3 metrics as listed above; 1 DatasetMaterialization v1:succeeded(432);
+  `analytics.ds4` row count = 432 (= CSV rows); `DataModeling::DatasetValidator`
+  → `valid=true`, no errors on any dimension/metric/relationship.
+- Idempotence: after seed runs 2 and 3 the state is identical (versions=1,
+  dims=4, metrics=3, materializations=1, rows=432; no new
+  IngestionBatch/SyncJob).
+- `bundle exec rspec` (full suite) → exit 1: **1457 examples, 28 failures,
+  0 new** — all 28 are `Connectors::Mysql`/D-04 integration specs failing on
+  `Mysql2::Client` connection because the local MySQL service is inactive
+  (`systemctl is-active mysql` → inactive). Verified pre-existing: the same
+  spec run at HEAD (change stashed) fails identically. `db/seeds.rb` is not
+  loaded by the suite.
+- `bundle exec rubocop` → exit 1: 9 offenses, all pre-existing in
+  `spec/requests/security_spec.rb` (verified present at HEAD with the change
+  stashed); `db/seeds.rb` itself → 0 offenses.
+- `bundle exec brakeman` → exit 3: 1 SQL-injection warning in
+  `app/services/ingestion/schema_manager.rb:102`, pre-existing at HEAD
+  (verified with the change stashed; brakeman does not scan seeds).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- No migrations in this item (no `db:migrate` needed).
+
+**Manual-check steps (no UI in this item; runner-level reproduction):**
+1. Preconditions: local PostgreSQL + Redis running (README steps 3–4);
+   `bin/rails db:prepare` done.
+2. Run `bin/rails db:seed` — expect exit 0 and no error output.
+3. Run `bin/rails runner 'ds = Organization.find_by(name: "Dev
+   Organization").datasets.find_by(name: "Sales (sample)"); puts
+   "#{ds.status} #{ds.current_version} #{ds.dimensions.count}
+   #{ds.metrics.count}"' — expect `active 1 4 3`.
+4. Sign in as owner@bi.local / dev-password-1, open the dataset "Sales
+   (sample)": status active, the 4 dimensions and 3 metrics listed, and the
+   preview shows sample sales rows (this is the model SD-04's reports build
+   on).
+5. Re-run `bin/rails db:seed` — nothing changes (no duplicate
+   dimensions/metrics/versions/materializations).
+
+**Interface/permission/dependency changes:** none (no new gems, no routes,
+policies or contracts touched).
+
+**Open items / follow-ups:**
+- Local MySQL service is still down (disabled, needs sudo to start); the 28
+  MySQL-path failures remain environmental. D-04/MySQL-path items need it
+  running.
+- Pre-existing, unrelated to this item: 9 rubocop offenses in
+  `spec/requests/security_spec.rb`; 1 brakeman warning on I-03's staging
+  DDL.
+- **Concurrent external modification observed mid-session:** while this
+  item's baseline rspec ran, files outside the item's scope were modified by
+  something outside the session (Tailwind installer output: `Gemfile`
+  +`tailwindcss-rails`, `Gemfile.lock`, `bin/dev` foreman script,
+  `app/views/layouts/application.html.erb`, deletion of
+  `app/assets/stylesheets/application.css`, `.gitignore` builds entry).
+  They were NOT staged or committed with this item and are left in the
+  working tree untouched; the next session should treat them as a separate
+  change (or the owner should confirm/revert them).
+- Next: SD-04 (chart evidence A) — requires the local web + Sidekiq running
+  (README steps 7–8) and the Playwright MCP available in the session.

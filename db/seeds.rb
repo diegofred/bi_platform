@@ -65,4 +65,59 @@ if Rails.env.local?
       ActiveJob::Base.queue_adapter = previous_adapter
     end
   end
+
+  # SD-03 — the demo semantic model (§9): a dataset "Sales (sample)" over the
+  # SD-02 DataTable, materialized synchronously (MaterializeDatasetJob — the
+  # S-04 recorded default), with the four dimensions and three metrics the
+  # manual's chart examples build on.
+  #
+  # Idempotent (SD-03 AC 3): the dataset is found by name, so its definition
+  # never changes after creation (no new DatasetVersion on a re-seed), and
+  # dimensions/metrics are found by name within the dataset. Re-
+  # materialization is skipped when the dataset is already active and its
+  # analytics table holds every source row, so a re-seed records no extra
+  # DatasetMaterialization event either.
+  data_table = source.data_tables.find_by(table_name: table_name)
+  raise "SD-03 seed: the sample DataTable #{table_name.inspect} is missing" if data_table.nil?
+
+  dataset = organization.datasets.find_or_create_by!(name: "Sales (sample)") do |d|
+    d.definition = { "source_tables" => [ data_table.id ] }
+    d.created_by = user
+  end
+
+  {
+    "Region" => [ "region", "string" ],
+    "Category" => [ "category", "string" ],
+    "Product" => [ "product", "string" ],
+    "Order date" => [ "order_date", "date" ]
+  }.each_with_index do |(name, (field_name, data_type)), position|
+    dataset.dimensions.find_or_create_by!(name: name) do |dimension|
+      dimension.field_name = field_name
+      dimension.data_type = data_type
+      dimension.position = position
+    end
+  end
+
+  {
+    "Revenue" => [ "amount", "SUM", "number" ],
+    "Units" => [ "units", "SUM", "number" ],
+    "Orders" => [ "order_id", "COUNT", "number" ]
+  }.each do |name, (field_name, aggregation, format)|
+    dataset.metrics.find_or_create_by!(name: name) do |metric|
+      metric.field_name = field_name
+      metric.aggregation = aggregation
+      metric.format = format
+    end
+  end
+
+  dataset_table = "analytics.ds#{dataset.id}"
+  dataset_row_count = if Ingestion::SchemaManager.table_exists?(dataset_table)
+    ActiveRecord::Base.connection.select_value(
+      "SELECT count(*) FROM #{Ingestion::SchemaManager.quoted_table_name(dataset_table)}"
+    ).to_i
+  else
+    0
+  end
+
+  MaterializeDatasetJob.perform_now(organization.id, dataset.id) if !dataset.active? || dataset_row_count != csv_row_count
 end
