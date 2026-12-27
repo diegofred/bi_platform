@@ -1,0 +1,433 @@
+order_id,order_date,region,category,product,units,unit_price,amount
+1,2025-01-12,North,Electronics,Laptop,8,899.99,7199.92
+2,2025-01-23,North,Electronics,Monitor,6,249.50,1497.00
+3,2025-01-06,North,Electronics,Keyboard,4,79.00,316.00
+4,2025-01-17,North,Furniture,Desk Chair,2,189.90,379.80
+5,2025-01-28,North,Furniture,Standing Desk,9,449.00,4041.00
+6,2025-01-11,North,Furniture,Bookshelf,7,129.00,903.00
+7,2025-01-22,North,Office Supplies,Printer Paper,5,24.99,124.95
+8,2025-01-05,North,Office Supplies,Ink Cartridge,3,42.50,127.50
+9,2025-01-16,North,Office Supplies,Stapler,1,12.75,12.75
+10,2025-01-27,South,Electronics,Laptop,9,899.99,8099.91
+11,2025-01-10,South,Electronics,Monitor,7,249.50,1746.50
+12,2025-01-21,South,Electronics,Keyboard,5,79.00,395.00
+13,2025-01-04,South,Furniture,Desk Chair,3,189.90,569.70
+14,2025-01-15,South,Furniture,Standing Desk,1,449.00,449.00
+15,2025-01-26,South,Furniture,Bookshelf,8,129.00,1032.00
+16,2025-01-09,South,Office Supplies,Printer Paper,6,24.99,149.94
+17,2025-01-20,South,Office Supplies,Ink Cartridge,4,42.50,170.00
+18,2025-01-03,South,Office Supplies,Stapler,2,12.75,25.50
+19,2025-01-14,East,Electronics,Laptop,1,899.99,899.99
+20,2025-01-25,East,Electronics,Monitor,8,249.50,1996.00
+21,2025-01-08,East,Electronics,Keyboard,6,79.00,474.00
+22,2025-01-19,East,Furniture,Desk Chair,4,189.90,759.60
+23,2025-01-02,East,Furniture,Standing Desk,2,449.00,898.00
+24,2025-01-13,East,Furniture,Bookshelf,9,129.00,1161.00
+25,2025-01-24,East,Office Supplies,Printer Paper,7,24.99,174.93
+26,2025-01-07,East,Office Supplies,Ink Cartridge,5,42.50,212.50
+27,2025-01-18,East,Office Supplies,Stapler,3,12.75,38.25
+28,2025-01-01,West,Electronics,Laptop,2,899.99,1799.98
+29,2025-01-12,West,Electronics,Monitor,9,249.50,2245.50
+30,2025-01-23,West,Electronics,Keyboard,7,79.00,553.00
+31,2025-01-06,West,Furniture,Desk Chair,5,189.90,949.50
+32,2025-01-17,West,Furniture,Standing Desk,3,449.00,1347.00
+33,2025-01-28,West,Furniture,Bookshelf,1,129.00,129.00
+34,2025-01-11,West,Office Supplies,Printer Paper,8,24.99,199.92
+35,2025-01-22,West,Office Supplies,Ink Cartridge,6,42.50,255.00
+36,2025-01-05,West,Office Supplies,Stapler,4,12.75,51.00
+37,2025-02-16,North,Electronics,Laptop,9,899.99,8099.91
+38,2025-02-27,North,Electronics,Monitor,7,249.50,1746.50
+39,2025-02-10,North,Electronics,Keyboard,5,79.00,395.00
+40,2025-02-21,North,Furniture,Desk Chair,3,189.90,569.70
+41,2025-02-04,North,Furniture,Standing Desk,1,449.00,449.00
+42,2025-02-15,North,Furniture,Bookshelf,8,129.00,1032.00
+43,2025-02-26,North,Office Supplies,Printer Paper,6,24.99,149.94
+44,2025-02-09,North,Office Supplies,Ink Cartridge,4,42.50,170.00
+45,2025-02-20,North,Office Supplies,Stapler,2,12.75,25.50
+46,2025-02-03,South,Electronics,Laptop,1,899.99,899.99
+47,2025-02-14,South,Electronics,Monitor,8,249.50,1996.00
+48,2025-02-25,South,Electronics,Keyboard,6,79.00,474.00
+49,2025-02-08,South,Furniture,Desk Chair,4,189.90,759.60
+50,2025-02-19,South,Furniture,Standing Desk,2,449.00,898.00
+51,2025-02-02,South,Furniture,Bookshelf,9,129.00,1161.00
+52,2025-02-13,South,Office Supplies,Printer Paper,7,24.99,174.93
+53,2025-02-24,South,Office Supplies,Ink Cartridge,5,42.50,212.50
+54,2025-02-07,South,Office Supplies,Stapler,3,12.75,38.25
+55,2025-02-18,East,Electronics,Laptop,2,899.99,1799.98
+56,2025-02-01,East,Electronics,Monitor,9,249.50,2245.50
+57,2025-02-12,East,Electronics,Keyboard,7,79.00,553.00
+58,2025-02-23,East,Furniture,Desk Chair,5,189.90,949.50
+59,2025-02-06,East,Furniture,Standing Desk,3,449.00,1347.00
+60,2025-02-17,East,Furniture,Bookshelf,1,129.00,129.00
+61,2025-02-28,East,Office Supplies,Printer Paper,8,24.99,199.92
+62,2025-02-11,East,Office Supplies,Ink Cartridge,6,42.50,255.00
+63,2025-02-22,East,Office Supplies,Stapler,4,12.75,51.00
+64,2025-02-05,West,Electronics,Laptop,3,899.99,2699.97
+65,2025-02-16,West,Electronics,Monitor,1,249.50,249.50
+66,2025-02-27,West,Electronics,Keyboard,8,79.00,632.00
+67,2025-02-10,West,Furniture,Desk Chair,6,189.90,1139.40
+68,2025-02-21,West,Furniture,Standing Desk,4,449.00,1796.00
+69,2025-02-04,West,Furniture,Bookshelf,2,129.00,258.00
+70,2025-02-15,West,Office Supplies,Printer Paper,9,24.99,224.91
+71,2025-02-26,West,Office Supplies,Ink Cartridge,7,42.50,297.50
+72,2025-02-09,West,Office Supplies,Stapler,5,12.75,63.75
+73,2025-03-20,North,Electronics,Laptop,1,899.99,899.99
+74,2025-03-03,North,Electronics,Monitor,8,249.50,1996.00
+75,2025-03-14,North,Electronics,Keyboard,6,79.00,474.00
+76,2025-03-25,North,Furniture,Desk Chair,4,189.90,759.60
+77,2025-03-08,North,Furniture,Standing Desk,2,449.00,898.00
+78,2025-03-19,North,Furniture,Bookshelf,9,129.00,1161.00
+79,2025-03-02,North,Office Supplies,Printer Paper,7,24.99,174.93
+80,2025-03-13,North,Office Supplies,Ink Cartridge,5,42.50,212.50
+81,2025-03-24,North,Office Supplies,Stapler,3,12.75,38.25
+82,2025-03-07,South,Electronics,Laptop,2,899.99,1799.98
+83,2025-03-18,South,Electronics,Monitor,9,249.50,2245.50
+84,2025-03-01,South,Electronics,Keyboard,7,79.00,553.00
+85,2025-03-12,South,Furniture,Desk Chair,5,189.90,949.50
+86,2025-03-23,South,Furniture,Standing Desk,3,449.00,1347.00
+87,2025-03-06,South,Furniture,Bookshelf,1,129.00,129.00
+88,2025-03-17,South,Office Supplies,Printer Paper,8,24.99,199.92
+89,2025-03-28,South,Office Supplies,Ink Cartridge,6,42.50,255.00
+90,2025-03-11,South,Office Supplies,Stapler,4,12.75,51.00
+91,2025-03-22,East,Electronics,Laptop,3,899.99,2699.97
+92,2025-03-05,East,Electronics,Monitor,1,249.50,249.50
+93,2025-03-16,East,Electronics,Keyboard,8,79.00,632.00
+94,2025-03-27,East,Furniture,Desk Chair,6,189.90,1139.40
+95,2025-03-10,East,Furniture,Standing Desk,4,449.00,1796.00
+96,2025-03-21,East,Furniture,Bookshelf,2,129.00,258.00
+97,2025-03-04,East,Office Supplies,Printer Paper,9,24.99,224.91
+98,2025-03-15,East,Office Supplies,Ink Cartridge,7,42.50,297.50
+99,2025-03-26,East,Office Supplies,Stapler,5,12.75,63.75
+100,2025-03-09,West,Electronics,Laptop,4,899.99,3599.96
+101,2025-03-20,West,Electronics,Monitor,2,249.50,499.00
+102,2025-03-03,West,Electronics,Keyboard,9,79.00,711.00
+103,2025-03-14,West,Furniture,Desk Chair,7,189.90,1329.30
+104,2025-03-25,West,Furniture,Standing Desk,5,449.00,2245.00
+105,2025-03-08,West,Furniture,Bookshelf,3,129.00,387.00
+106,2025-03-19,West,Office Supplies,Printer Paper,1,24.99,24.99
+107,2025-03-02,West,Office Supplies,Ink Cartridge,8,42.50,340.00
+108,2025-03-13,West,Office Supplies,Stapler,6,12.75,76.50
+109,2025-04-24,North,Electronics,Laptop,2,899.99,1799.98
+110,2025-04-07,North,Electronics,Monitor,9,249.50,2245.50
+111,2025-04-18,North,Electronics,Keyboard,7,79.00,553.00
+112,2025-04-01,North,Furniture,Desk Chair,5,189.90,949.50
+113,2025-04-12,North,Furniture,Standing Desk,3,449.00,1347.00
+114,2025-04-23,North,Furniture,Bookshelf,1,129.00,129.00
+115,2025-04-06,North,Office Supplies,Printer Paper,8,24.99,199.92
+116,2025-04-17,North,Office Supplies,Ink Cartridge,6,42.50,255.00
+117,2025-04-28,North,Office Supplies,Stapler,4,12.75,51.00
+118,2025-04-11,South,Electronics,Laptop,3,899.99,2699.97
+119,2025-04-22,South,Electronics,Monitor,1,249.50,249.50
+120,2025-04-05,South,Electronics,Keyboard,8,79.00,632.00
+121,2025-04-16,South,Furniture,Desk Chair,6,189.90,1139.40
+122,2025-04-27,South,Furniture,Standing Desk,4,449.00,1796.00
+123,2025-04-10,South,Furniture,Bookshelf,2,129.00,258.00
+124,2025-04-21,South,Office Supplies,Printer Paper,9,24.99,224.91
+125,2025-04-04,South,Office Supplies,Ink Cartridge,7,42.50,297.50
+126,2025-04-15,South,Office Supplies,Stapler,5,12.75,63.75
+127,2025-04-26,East,Electronics,Laptop,4,899.99,3599.96
+128,2025-04-09,East,Electronics,Monitor,2,249.50,499.00
+129,2025-04-20,East,Electronics,Keyboard,9,79.00,711.00
+130,2025-04-03,East,Furniture,Desk Chair,7,189.90,1329.30
+131,2025-04-14,East,Furniture,Standing Desk,5,449.00,2245.00
+132,2025-04-25,East,Furniture,Bookshelf,3,129.00,387.00
+133,2025-04-08,East,Office Supplies,Printer Paper,1,24.99,24.99
+134,2025-04-19,East,Office Supplies,Ink Cartridge,8,42.50,340.00
+135,2025-04-02,East,Office Supplies,Stapler,6,12.75,76.50
+136,2025-04-13,West,Electronics,Laptop,5,899.99,4499.95
+137,2025-04-24,West,Electronics,Monitor,3,249.50,748.50
+138,2025-04-07,West,Electronics,Keyboard,1,79.00,79.00
+139,2025-04-18,West,Furniture,Desk Chair,8,189.90,1519.20
+140,2025-04-01,West,Furniture,Standing Desk,6,449.00,2694.00
+141,2025-04-12,West,Furniture,Bookshelf,4,129.00,516.00
+142,2025-04-23,West,Office Supplies,Printer Paper,2,24.99,49.98
+143,2025-04-06,West,Office Supplies,Ink Cartridge,9,42.50,382.50
+144,2025-04-17,West,Office Supplies,Stapler,7,12.75,89.25
+145,2025-05-28,North,Electronics,Laptop,3,899.99,2699.97
+146,2025-05-11,North,Electronics,Monitor,1,249.50,249.50
+147,2025-05-22,North,Electronics,Keyboard,8,79.00,632.00
+148,2025-05-05,North,Furniture,Desk Chair,6,189.90,1139.40
+149,2025-05-16,North,Furniture,Standing Desk,4,449.00,1796.00
+150,2025-05-27,North,Furniture,Bookshelf,2,129.00,258.00
+151,2025-05-10,North,Office Supplies,Printer Paper,9,24.99,224.91
+152,2025-05-21,North,Office Supplies,Ink Cartridge,7,42.50,297.50
+153,2025-05-04,North,Office Supplies,Stapler,5,12.75,63.75
+154,2025-05-15,South,Electronics,Laptop,4,899.99,3599.96
+155,2025-05-26,South,Electronics,Monitor,2,249.50,499.00
+156,2025-05-09,South,Electronics,Keyboard,9,79.00,711.00
+157,2025-05-20,South,Furniture,Desk Chair,7,189.90,1329.30
+158,2025-05-03,South,Furniture,Standing Desk,5,449.00,2245.00
+159,2025-05-14,South,Furniture,Bookshelf,3,129.00,387.00
+160,2025-05-25,South,Office Supplies,Printer Paper,1,24.99,24.99
+161,2025-05-08,South,Office Supplies,Ink Cartridge,8,42.50,340.00
+162,2025-05-19,South,Office Supplies,Stapler,6,12.75,76.50
+163,2025-05-02,East,Electronics,Laptop,5,899.99,4499.95
+164,2025-05-13,East,Electronics,Monitor,3,249.50,748.50
+165,2025-05-24,East,Electronics,Keyboard,1,79.00,79.00
+166,2025-05-07,East,Furniture,Desk Chair,8,189.90,1519.20
+167,2025-05-18,East,Furniture,Standing Desk,6,449.00,2694.00
+168,2025-05-01,East,Furniture,Bookshelf,4,129.00,516.00
+169,2025-05-12,East,Office Supplies,Printer Paper,2,24.99,49.98
+170,2025-05-23,East,Office Supplies,Ink Cartridge,9,42.50,382.50
+171,2025-05-06,East,Office Supplies,Stapler,7,12.75,89.25
+172,2025-05-17,West,Electronics,Laptop,6,899.99,5399.94
+173,2025-05-28,West,Electronics,Monitor,4,249.50,998.00
+174,2025-05-11,West,Electronics,Keyboard,2,79.00,158.00
+175,2025-05-22,West,Furniture,Desk Chair,9,189.90,1709.10
+176,2025-05-05,West,Furniture,Standing Desk,7,449.00,3143.00
+177,2025-05-16,West,Furniture,Bookshelf,5,129.00,645.00
+178,2025-05-27,West,Office Supplies,Printer Paper,3,24.99,74.97
+179,2025-05-10,West,Office Supplies,Ink Cartridge,1,42.50,42.50
+180,2025-05-21,West,Office Supplies,Stapler,8,12.75,102.00
+181,2025-06-04,North,Electronics,Laptop,4,899.99,3599.96
+182,2025-06-15,North,Electronics,Monitor,2,249.50,499.00
+183,2025-06-26,North,Electronics,Keyboard,9,79.00,711.00
+184,2025-06-09,North,Furniture,Desk Chair,7,189.90,1329.30
+185,2025-06-20,North,Furniture,Standing Desk,5,449.00,2245.00
+186,2025-06-03,North,Furniture,Bookshelf,3,129.00,387.00
+187,2025-06-14,North,Office Supplies,Printer Paper,1,24.99,24.99
+188,2025-06-25,North,Office Supplies,Ink Cartridge,8,42.50,340.00
+189,2025-06-08,North,Office Supplies,Stapler,6,12.75,76.50
+190,2025-06-19,South,Electronics,Laptop,5,899.99,4499.95
+191,2025-06-02,South,Electronics,Monitor,3,249.50,748.50
+192,2025-06-13,South,Electronics,Keyboard,1,79.00,79.00
+193,2025-06-24,South,Furniture,Desk Chair,8,189.90,1519.20
+194,2025-06-07,South,Furniture,Standing Desk,6,449.00,2694.00
+195,2025-06-18,South,Furniture,Bookshelf,4,129.00,516.00
+196,2025-06-01,South,Office Supplies,Printer Paper,2,24.99,49.98
+197,2025-06-12,South,Office Supplies,Ink Cartridge,9,42.50,382.50
+198,2025-06-23,South,Office Supplies,Stapler,7,12.75,89.25
+199,2025-06-06,East,Electronics,Laptop,6,899.99,5399.94
+200,2025-06-17,East,Electronics,Monitor,4,249.50,998.00
+201,2025-06-28,East,Electronics,Keyboard,2,79.00,158.00
+202,2025-06-11,East,Furniture,Desk Chair,9,189.90,1709.10
+203,2025-06-22,East,Furniture,Standing Desk,7,449.00,3143.00
+204,2025-06-05,East,Furniture,Bookshelf,5,129.00,645.00
+205,2025-06-16,East,Office Supplies,Printer Paper,3,24.99,74.97
+206,2025-06-27,East,Office Supplies,Ink Cartridge,1,42.50,42.50
+207,2025-06-10,East,Office Supplies,Stapler,8,12.75,102.00
+208,2025-06-21,West,Electronics,Laptop,7,899.99,6299.93
+209,2025-06-04,West,Electronics,Monitor,5,249.50,1247.50
+210,2025-06-15,West,Electronics,Keyboard,3,79.00,237.00
+211,2025-06-26,West,Furniture,Desk Chair,1,189.90,189.90
+212,2025-06-09,West,Furniture,Standing Desk,8,449.00,3592.00
+213,2025-06-20,West,Furniture,Bookshelf,6,129.00,774.00
+214,2025-06-03,West,Office Supplies,Printer Paper,4,24.99,99.96
+215,2025-06-14,West,Office Supplies,Ink Cartridge,2,42.50,85.00
+216,2025-06-25,West,Office Supplies,Stapler,9,12.75,114.75
+217,2025-07-08,North,Electronics,Laptop,5,899.99,4499.95
+218,2025-07-19,North,Electronics,Monitor,3,249.50,748.50
+219,2025-07-02,North,Electronics,Keyboard,1,79.00,79.00
+220,2025-07-13,North,Furniture,Desk Chair,8,189.90,1519.20
+221,2025-07-24,North,Furniture,Standing Desk,6,449.00,2694.00
+222,2025-07-07,North,Furniture,Bookshelf,4,129.00,516.00
+223,2025-07-18,North,Office Supplies,Printer Paper,2,24.99,49.98
+224,2025-07-01,North,Office Supplies,Ink Cartridge,9,42.50,382.50
+225,2025-07-12,North,Office Supplies,Stapler,7,12.75,89.25
+226,2025-07-23,South,Electronics,Laptop,6,899.99,5399.94
+227,2025-07-06,South,Electronics,Monitor,4,249.50,998.00
+228,2025-07-17,South,Electronics,Keyboard,2,79.00,158.00
+229,2025-07-28,South,Furniture,Desk Chair,9,189.90,1709.10
+230,2025-07-11,South,Furniture,Standing Desk,7,449.00,3143.00
+231,2025-07-22,South,Furniture,Bookshelf,5,129.00,645.00
+232,2025-07-05,South,Office Supplies,Printer Paper,3,24.99,74.97
+233,2025-07-16,South,Office Supplies,Ink Cartridge,1,42.50,42.50
+234,2025-07-27,South,Office Supplies,Stapler,8,12.75,102.00
+235,2025-07-10,East,Electronics,Laptop,7,899.99,6299.93
+236,2025-07-21,East,Electronics,Monitor,5,249.50,1247.50
+237,2025-07-04,East,Electronics,Keyboard,3,79.00,237.00
+238,2025-07-15,East,Furniture,Desk Chair,1,189.90,189.90
+239,2025-07-26,East,Furniture,Standing Desk,8,449.00,3592.00
+240,2025-07-09,East,Furniture,Bookshelf,6,129.00,774.00
+241,2025-07-20,East,Office Supplies,Printer Paper,4,24.99,99.96
+242,2025-07-03,East,Office Supplies,Ink Cartridge,2,42.50,85.00
+243,2025-07-14,East,Office Supplies,Stapler,9,12.75,114.75
+244,2025-07-25,West,Electronics,Laptop,8,899.99,7199.92
+245,2025-07-08,West,Electronics,Monitor,6,249.50,1497.00
+246,2025-07-19,West,Electronics,Keyboard,4,79.00,316.00
+247,2025-07-02,West,Furniture,Desk Chair,2,189.90,379.80
+248,2025-07-13,West,Furniture,Standing Desk,9,449.00,4041.00
+249,2025-07-24,West,Furniture,Bookshelf,7,129.00,903.00
+250,2025-07-07,West,Office Supplies,Printer Paper,5,24.99,124.95
+251,2025-07-18,West,Office Supplies,Ink Cartridge,3,42.50,127.50
+252,2025-07-01,West,Office Supplies,Stapler,1,12.75,12.75
+253,2025-08-12,North,Electronics,Laptop,6,899.99,5399.94
+254,2025-08-23,North,Electronics,Monitor,4,249.50,998.00
+255,2025-08-06,North,Electronics,Keyboard,2,79.00,158.00
+256,2025-08-17,North,Furniture,Desk Chair,9,189.90,1709.10
+257,2025-08-28,North,Furniture,Standing Desk,7,449.00,3143.00
+258,2025-08-11,North,Furniture,Bookshelf,5,129.00,645.00
+259,2025-08-22,North,Office Supplies,Printer Paper,3,24.99,74.97
+260,2025-08-05,North,Office Supplies,Ink Cartridge,1,42.50,42.50
+261,2025-08-16,North,Office Supplies,Stapler,8,12.75,102.00
+262,2025-08-27,South,Electronics,Laptop,7,899.99,6299.93
+263,2025-08-10,South,Electronics,Monitor,5,249.50,1247.50
+264,2025-08-21,South,Electronics,Keyboard,3,79.00,237.00
+265,2025-08-04,South,Furniture,Desk Chair,1,189.90,189.90
+266,2025-08-15,South,Furniture,Standing Desk,8,449.00,3592.00
+267,2025-08-26,South,Furniture,Bookshelf,6,129.00,774.00
+268,2025-08-09,South,Office Supplies,Printer Paper,4,24.99,99.96
+269,2025-08-20,South,Office Supplies,Ink Cartridge,2,42.50,85.00
+270,2025-08-03,South,Office Supplies,Stapler,9,12.75,114.75
+271,2025-08-14,East,Electronics,Laptop,8,899.99,7199.92
+272,2025-08-25,East,Electronics,Monitor,6,249.50,1497.00
+273,2025-08-08,East,Electronics,Keyboard,4,79.00,316.00
+274,2025-08-19,East,Furniture,Desk Chair,2,189.90,379.80
+275,2025-08-02,East,Furniture,Standing Desk,9,449.00,4041.00
+276,2025-08-13,East,Furniture,Bookshelf,7,129.00,903.00
+277,2025-08-24,East,Office Supplies,Printer Paper,5,24.99,124.95
+278,2025-08-07,East,Office Supplies,Ink Cartridge,3,42.50,127.50
+279,2025-08-18,East,Office Supplies,Stapler,1,12.75,12.75
+280,2025-08-01,West,Electronics,Laptop,9,899.99,8099.91
+281,2025-08-12,West,Electronics,Monitor,7,249.50,1746.50
+282,2025-08-23,West,Electronics,Keyboard,5,79.00,395.00
+283,2025-08-06,West,Furniture,Desk Chair,3,189.90,569.70
+284,2025-08-17,West,Furniture,Standing Desk,1,449.00,449.00
+285,2025-08-28,West,Furniture,Bookshelf,8,129.00,1032.00
+286,2025-08-11,West,Office Supplies,Printer Paper,6,24.99,149.94
+287,2025-08-22,West,Office Supplies,Ink Cartridge,4,42.50,170.00
+288,2025-08-05,West,Office Supplies,Stapler,2,12.75,25.50
+289,2025-09-16,North,Electronics,Laptop,7,899.99,6299.93
+290,2025-09-27,North,Electronics,Monitor,5,249.50,1247.50
+291,2025-09-10,North,Electronics,Keyboard,3,79.00,237.00
+292,2025-09-21,North,Furniture,Desk Chair,1,189.90,189.90
+293,2025-09-04,North,Furniture,Standing Desk,8,449.00,3592.00
+294,2025-09-15,North,Furniture,Bookshelf,6,129.00,774.00
+295,2025-09-26,North,Office Supplies,Printer Paper,4,24.99,99.96
+296,2025-09-09,North,Office Supplies,Ink Cartridge,2,42.50,85.00
+297,2025-09-20,North,Office Supplies,Stapler,9,12.75,114.75
+298,2025-09-03,South,Electronics,Laptop,8,899.99,7199.92
+299,2025-09-14,South,Electronics,Monitor,6,249.50,1497.00
+300,2025-09-25,South,Electronics,Keyboard,4,79.00,316.00
+301,2025-09-08,South,Furniture,Desk Chair,2,189.90,379.80
+302,2025-09-19,South,Furniture,Standing Desk,9,449.00,4041.00
+303,2025-09-02,South,Furniture,Bookshelf,7,129.00,903.00
+304,2025-09-13,South,Office Supplies,Printer Paper,5,24.99,124.95
+305,2025-09-24,South,Office Supplies,Ink Cartridge,3,42.50,127.50
+306,2025-09-07,South,Office Supplies,Stapler,1,12.75,12.75
+307,2025-09-18,East,Electronics,Laptop,9,899.99,8099.91
+308,2025-09-01,East,Electronics,Monitor,7,249.50,1746.50
+309,2025-09-12,East,Electronics,Keyboard,5,79.00,395.00
+310,2025-09-23,East,Furniture,Desk Chair,3,189.90,569.70
+311,2025-09-06,East,Furniture,Standing Desk,1,449.00,449.00
+312,2025-09-17,East,Furniture,Bookshelf,8,129.00,1032.00
+313,2025-09-28,East,Office Supplies,Printer Paper,6,24.99,149.94
+314,2025-09-11,East,Office Supplies,Ink Cartridge,4,42.50,170.00
+315,2025-09-22,East,Office Supplies,Stapler,2,12.75,25.50
+316,2025-09-05,West,Electronics,Laptop,1,899.99,899.99
+317,2025-09-16,West,Electronics,Monitor,8,249.50,1996.00
+318,2025-09-27,West,Electronics,Keyboard,6,79.00,474.00
+319,2025-09-10,West,Furniture,Desk Chair,4,189.90,759.60
+320,2025-09-21,West,Furniture,Standing Desk,2,449.00,898.00
+321,2025-09-04,West,Furniture,Bookshelf,9,129.00,1161.00
+322,2025-09-15,West,Office Supplies,Printer Paper,7,24.99,174.93
+323,2025-09-26,West,Office Supplies,Ink Cartridge,5,42.50,212.50
+324,2025-09-09,West,Office Supplies,Stapler,3,12.75,38.25
+325,2025-10-20,North,Electronics,Laptop,8,899.99,7199.92
+326,2025-10-03,North,Electronics,Monitor,6,249.50,1497.00
+327,2025-10-14,North,Electronics,Keyboard,4,79.00,316.00
+328,2025-10-25,North,Furniture,Desk Chair,2,189.90,379.80
+329,2025-10-08,North,Furniture,Standing Desk,9,449.00,4041.00
+330,2025-10-19,North,Furniture,Bookshelf,7,129.00,903.00
+331,2025-10-02,North,Office Supplies,Printer Paper,5,24.99,124.95
+332,2025-10-13,North,Office Supplies,Ink Cartridge,3,42.50,127.50
+333,2025-10-24,North,Office Supplies,Stapler,1,12.75,12.75
+334,2025-10-07,South,Electronics,Laptop,9,899.99,8099.91
+335,2025-10-18,South,Electronics,Monitor,7,249.50,1746.50
+336,2025-10-01,South,Electronics,Keyboard,5,79.00,395.00
+337,2025-10-12,South,Furniture,Desk Chair,3,189.90,569.70
+338,2025-10-23,South,Furniture,Standing Desk,1,449.00,449.00
+339,2025-10-06,South,Furniture,Bookshelf,8,129.00,1032.00
+340,2025-10-17,South,Office Supplies,Printer Paper,6,24.99,149.94
+341,2025-10-28,South,Office Supplies,Ink Cartridge,4,42.50,170.00
+342,2025-10-11,South,Office Supplies,Stapler,2,12.75,25.50
+343,2025-10-22,East,Electronics,Laptop,1,899.99,899.99
+344,2025-10-05,East,Electronics,Monitor,8,249.50,1996.00
+345,2025-10-16,East,Electronics,Keyboard,6,79.00,474.00
+346,2025-10-27,East,Furniture,Desk Chair,4,189.90,759.60
+347,2025-10-10,East,Furniture,Standing Desk,2,449.00,898.00
+348,2025-10-21,East,Furniture,Bookshelf,9,129.00,1161.00
+349,2025-10-04,East,Office Supplies,Printer Paper,7,24.99,174.93
+350,2025-10-15,East,Office Supplies,Ink Cartridge,5,42.50,212.50
+351,2025-10-26,East,Office Supplies,Stapler,3,12.75,38.25
+352,2025-10-09,West,Electronics,Laptop,2,899.99,1799.98
+353,2025-10-20,West,Electronics,Monitor,9,249.50,2245.50
+354,2025-10-03,West,Electronics,Keyboard,7,79.00,553.00
+355,2025-10-14,West,Furniture,Desk Chair,5,189.90,949.50
+356,2025-10-25,West,Furniture,Standing Desk,3,449.00,1347.00
+357,2025-10-08,West,Furniture,Bookshelf,1,129.00,129.00
+358,2025-10-19,West,Office Supplies,Printer Paper,8,24.99,199.92
+359,2025-10-02,West,Office Supplies,Ink Cartridge,6,42.50,255.00
+360,2025-10-13,West,Office Supplies,Stapler,4,12.75,51.00
+361,2025-11-24,North,Electronics,Laptop,9,899.99,8099.91
+362,2025-11-07,North,Electronics,Monitor,7,249.50,1746.50
+363,2025-11-18,North,Electronics,Keyboard,5,79.00,395.00
+364,2025-11-01,North,Furniture,Desk Chair,3,189.90,569.70
+365,2025-11-12,North,Furniture,Standing Desk,1,449.00,449.00
+366,2025-11-23,North,Furniture,Bookshelf,8,129.00,1032.00
+367,2025-11-06,North,Office Supplies,Printer Paper,6,24.99,149.94
+368,2025-11-17,North,Office Supplies,Ink Cartridge,4,42.50,170.00
+369,2025-11-28,North,Office Supplies,Stapler,2,12.75,25.50
+370,2025-11-11,South,Electronics,Laptop,1,899.99,899.99
+371,2025-11-22,South,Electronics,Monitor,8,249.50,1996.00
+372,2025-11-05,South,Electronics,Keyboard,6,79.00,474.00
+373,2025-11-16,South,Furniture,Desk Chair,4,189.90,759.60
+374,2025-11-27,South,Furniture,Standing Desk,2,449.00,898.00
+375,2025-11-10,South,Furniture,Bookshelf,9,129.00,1161.00
+376,2025-11-21,South,Office Supplies,Printer Paper,7,24.99,174.93
+377,2025-11-04,South,Office Supplies,Ink Cartridge,5,42.50,212.50
+378,2025-11-15,South,Office Supplies,Stapler,3,12.75,38.25
+379,2025-11-26,East,Electronics,Laptop,2,899.99,1799.98
+380,2025-11-09,East,Electronics,Monitor,9,249.50,2245.50
+381,2025-11-20,East,Electronics,Keyboard,7,79.00,553.00
+382,2025-11-03,East,Furniture,Desk Chair,5,189.90,949.50
+383,2025-11-14,East,Furniture,Standing Desk,3,449.00,1347.00
+384,2025-11-25,East,Furniture,Bookshelf,1,129.00,129.00
+385,2025-11-08,East,Office Supplies,Printer Paper,8,24.99,199.92
+386,2025-11-19,East,Office Supplies,Ink Cartridge,6,42.50,255.00
+387,2025-11-02,East,Office Supplies,Stapler,4,12.75,51.00
+388,2025-11-13,West,Electronics,Laptop,3,899.99,2699.97
+389,2025-11-24,West,Electronics,Monitor,1,249.50,249.50
+390,2025-11-07,West,Electronics,Keyboard,8,79.00,632.00
+391,2025-11-18,West,Furniture,Desk Chair,6,189.90,1139.40
+392,2025-11-01,West,Furniture,Standing Desk,4,449.00,1796.00
+393,2025-11-12,West,Furniture,Bookshelf,2,129.00,258.00
+394,2025-11-23,West,Office Supplies,Printer Paper,9,24.99,224.91
+395,2025-11-06,West,Office Supplies,Ink Cartridge,7,42.50,297.50
+396,2025-11-17,West,Office Supplies,Stapler,5,12.75,63.75
+397,2025-12-28,North,Electronics,Laptop,1,899.99,899.99
+398,2025-12-11,North,Electronics,Monitor,8,249.50,1996.00
+399,2025-12-22,North,Electronics,Keyboard,6,79.00,474.00
+400,2025-12-05,North,Furniture,Desk Chair,4,189.90,759.60
+401,2025-12-16,North,Furniture,Standing Desk,2,449.00,898.00
+402,2025-12-27,North,Furniture,Bookshelf,9,129.00,1161.00
+403,2025-12-10,North,Office Supplies,Printer Paper,7,24.99,174.93
+404,2025-12-21,North,Office Supplies,Ink Cartridge,5,42.50,212.50
+405,2025-12-04,North,Office Supplies,Stapler,3,12.75,38.25
+406,2025-12-15,South,Electronics,Laptop,2,899.99,1799.98
+407,2025-12-26,South,Electronics,Monitor,9,249.50,2245.50
+408,2025-12-09,South,Electronics,Keyboard,7,79.00,553.00
+409,2025-12-20,South,Furniture,Desk Chair,5,189.90,949.50
+410,2025-12-03,South,Furniture,Standing Desk,3,449.00,1347.00
+411,2025-12-14,South,Furniture,Bookshelf,1,129.00,129.00
+412,2025-12-25,South,Office Supplies,Printer Paper,8,24.99,199.92
+413,2025-12-08,South,Office Supplies,Ink Cartridge,6,42.50,255.00
+414,2025-12-19,South,Office Supplies,Stapler,4,12.75,51.00
+415,2025-12-02,East,Electronics,Laptop,3,899.99,2699.97
+416,2025-12-13,East,Electronics,Monitor,1,249.50,249.50
+417,2025-12-24,East,Electronics,Keyboard,8,79.00,632.00
+418,2025-12-07,East,Furniture,Desk Chair,6,189.90,1139.40
+419,2025-12-18,East,Furniture,Standing Desk,4,449.00,1796.00
+420,2025-12-01,East,Furniture,Bookshelf,2,129.00,258.00
+421,2025-12-12,East,Office Supplies,Printer Paper,9,24.99,224.91
+422,2025-12-23,East,Office Supplies,Ink Cartridge,7,42.50,297.50
+423,2025-12-06,East,Office Supplies,Stapler,5,12.75,63.75
+424,2025-12-17,West,Electronics,Laptop,4,899.99,3599.96
+425,2025-12-28,West,Electronics,Monitor,2,249.50,499.00
+426,2025-12-11,West,Electronics,Keyboard,9,79.00,711.00
+427,2025-12-22,West,Furniture,Desk Chair,7,189.90,1329.30
+428,2025-12-05,West,Furniture,Standing Desk,5,449.00,2245.00
+429,2025-12-16,West,Furniture,Bookshelf,3,129.00,387.00
+430,2025-12-27,West,Office Supplies,Printer Paper,1,24.99,24.99
+431,2025-12-10,West,Office Supplies,Ink Cartridge,8,42.50,340.00
+432,2025-12-21,West,Office Supplies,Stapler,6,12.75,76.50
