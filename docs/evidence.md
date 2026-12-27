@@ -5227,3 +5227,80 @@ the UI form round trip), so the manual's builder steps are reproducible.
   (local MySQL service down), 9 rubocop offenses in
   `spec/requests/security_spec.rb`, 1 brakeman warning on I-03's staging
   DDL.
+
+## SD-05 — Chart evidence B: pie, donut, area (2026-12-27)
+
+**What was implemented:** evidence-capture slice, no code changes. Same
+session shape as SD-04 (local web server, PostgreSQL + Redis as local
+services, SD-03 "Sales (sample)" model seeded — dataset 4, 432 rows) and
+the same 1440×900 viewport with Results-card captures, driving the real
+Report Builder UI as `owner@bi.local` (Dev Organization) to create, run
+and capture the three remaining chart types:
+
+| Report (id) | Type | Definition | Run result | Screenshot |
+|---|---|---|---|---|
+| Revenue share by category (pie) (6) | pie | dim Category; metric Revenue; title "Revenue by category" | 3 rows (25 ms) | `docs/report-charts/pie.png` |
+| Units by region (donut) (7) | donut | dim Region; metric Units; title "Units by region" | 4 rows (30 ms) | `docs/report-charts/donut.png` |
+| Revenue by order date (area) (8) | area | dim Order date; metric Revenue; sort Order date asc; title "Revenue by order date" | 336 rows (33 ms) | `docs/report-charts/area.png` |
+
+All three are real saved reports in the dev organization (created through
+the UI form round trip), so the manual's builder steps are reproducible.
+
+**Changed files and responsibility:**
+- `docs/report-charts/pie.png`, `donut.png`, `area.png` — rendered-result
+  screenshots (Results card of the report run page after Run; chart
+  visible, not the builder form; same 1089×587 card viewport as SD-04's
+  bar/line captures).
+
+**Deviations from the contract and reasons:**
+1. "area (order_date by month × revenue)": same as SD-04's line — the
+   Q-01 DSL has no date bucketing/granularity, so "by month" is not
+   expressible through the builder. The area report groups by the raw
+   `order_date` dimension with an `Order date asc` sort added through the
+   builder's Add-sort row so the trend is chronological across 2025
+   (336 daily points). No code changes were allowed in this item; a
+   date-granularity feature would be a new engine item, not evidence.
+2. Capture workaround (not a code change, same as SD-04): the Run form
+   was submitted natively (`form.submit()` with `data-turbo="false"`)
+   because `reports#run` renders `:show` with a 200 and Turbo Drive
+   otherwise never shows the result. The runs did execute server-side.
+   Pre-existing R-01 follow-up, unchanged.
+
+**Validation commands and results:**
+- Screenshots: 3 PNGs exist and are non-trivial — pie.png 24,063 B
+  (1089×587), donut.png 22,687 B (1089×587), area.png 43,631 B
+  (1089×587); visually verified (real data, chart rendered, same
+  viewport/card size as SD-04).
+- Report listing (`bin/rails runner`): reports 6/7/8 with visualization
+  types pie/donut/area, all `active`, dataset 4 "Sales (sample)".
+- Diff review: only `docs/report-charts/{pie,donut,area}.png` plus the
+  two progress artifacts changed; no code, no gems, no
+  interface/permission changes, so the recorded test/lint baseline
+  (28 environmental MySQL rspec failures, 9 rubocop offenses, 1 brakeman
+  warning, bundler-audit clean) is untouched by this item. PostgreSQL
+  and Redis are up (`pg_isready`, `redis-cli ping`).
+
+**Manual-check steps (reproducible without reading the code):**
+1. Preconditions: PostgreSQL and Redis running locally; `bin/rails
+   db:seed` applied (dev user + Sales (sample)); web server on
+   `localhost:3000` (README steps 7–8).
+2. Sign in at `/session/new` as `owner@bi.local` / `dev-password-1`.
+3. Reports → New report: name "Revenue share by category (pie)",
+   dataset "Sales (sample)", visualization pie, title "Revenue by
+   category", dimension Category, metric Revenue, Create. Run report →
+   the Results card shows a 3-slice pie (Furniture, Electronics, Office
+   Supplies) with legend and labels.
+4. New report: name "Units by region (donut)", visualization donut,
+   title "Units by region", dimension Region, metric Units, Create,
+   Run → a donut ring with one segment per region (South, West, North,
+   East).
+5. New report: name "Revenue by order date (area)", visualization area,
+   title "Revenue by order date", dimension Order date, metric Revenue,
+   Add sort → field "Order date", direction asc, Create, Run → a
+   chronological area chart across 2025 (336 daily points).
+6. Compare each rendered result with `docs/report-charts/<type>.png`.
+
+**Open items / follow-ups:**
+- Same pre-existing follow-ups as SD-04 (unchanged): Turbo
+  `reports#run`/export 200-render bug (R-01 follow-up), Q-01 date
+  granularity, environmental MySQL baseline.
