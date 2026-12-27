@@ -1265,8 +1265,13 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [ ] SD-01 — Sample CSV data files (see §9 for the item blocks).
 - [ ] SD-02 — Seeds: sample CSV data source ingested.
 - [ ] SD-03 — Seeds: demo dataset + dimensions/metrics materialized.
-- [ ] SD-04 — Chart evidence: one report per visualization type, screenshots.
-- [ ] SD-05 — Chart manual document with embedded evidence.
+- [ ] SD-04 — Chart evidence A: table, kpi, bar, line screenshots (see §9).
+- [ ] SD-05 — Chart evidence B: pie, donut, area screenshots.
+- [ ] SD-06 — Feature evidence: dashboards, widgets, filters, screenshots.
+- [ ] SD-07 — Feature evidence: run/export, data sources, upload, syncs.
+- [ ] SD-08 — Feature evidence: modeling surfaces, tenant context, memberships.
+- [ ] SD-09 — User manual part 1: chart sections with embedded evidence.
+- [ ] SD-10 — User manual part 2: app-feature sections + README pointer.
 ```
 
 Notes on ordering:
@@ -1317,17 +1322,22 @@ Notes on ordering:
 
 ---
 
-## 9. Post-MVP batch: demo data and chart manual (SD-01..SD-05)
+## 9. Post-MVP batch: demo data, evidence, and user manual (SD-01..SD-10)
 
-Owner request (2026-12-25): sample data sources in CSV loaded through the
-seeds, then a manual with screenshot evidence for every visualization type
+Owner request (2026-12-25, extended 2026-12-27): sample data sources in CSV
+loaded through the seeds; screenshot evidence for every visualization type
 the app provides (`Report::VISUALIZATION_TYPES`: table, kpi, bar, line, pie,
-donut, area — 7 types, R-03/R-04). Guardrails inherited from §1: no new
-gems, no production code outside `db/seeds.rb` and `db/seeds_data/`, seeds
-stay idempotent and development-only (`Rails.env.local?`), tenant/security
-contracts untouched. Screenshots are captured with the Playwright MCP
-against the local server (web + Sidekiq running, README steps 7–8) — an
-environment prerequisite of SD-04/SD-05, not a repository dependency.
+donut, area — 7 types, R-03/R-04) and for the app's feature surfaces
+(dashboards/widgets, filters, run/export, data sources/upload/syncs,
+modeling, tenant context, memberships); then a user manual embedding that
+evidence. Guardrails inherited from §1: no new gems, no production code
+outside `db/seeds.rb` and `db/seeds_data/`, seeds stay idempotent and
+development-only (`Rails.env.local?`), tenant/security contracts untouched.
+Screenshots are captured with the Playwright MCP against the local server
+(web + Sidekiq running, README steps 7–8) — an environment prerequisite of
+SD-04..SD-08, not a repository dependency. All evidence images live under
+`docs/report-charts/` with a consistent viewport so the manual reads
+uniformly.
 
 #### SD-01 — Sample CSV data files
 
@@ -1410,26 +1420,23 @@ environment prerequisite of SD-04/SD-05, not a repository dependency.
 - **Contract:** outputs = a report-ready semantic model; rollback = as
   SD-02.
 
-#### SD-04 — Chart evidence: one report per visualization type
+#### SD-04 — Chart evidence A: table, kpi, bar, line
 
 - **Responsibility:** with the local server + worker running (README steps
   7–8) and the SD-03 model seeded, drive the real UI with the Playwright
-  MCP: sign in as the dev user, and for each of the 7 visualization types
-  (table, kpi, bar, line, pie, donut, area) build a report in the Report
-  Builder over "Sales (sample)" — choosing fields that make the type
-  meaningful (e.g. bar/line/area: region or month × revenue; pie/donut:
-  category × revenue; KPI: total revenue with `format: number`; table:
-  region + category + revenue) — run it, and screenshot the rendered
-  result into `docs/report-charts/<type>.png` (full-page or the chart
-  region; consistent viewport across shots).
+  MCP: sign in as the dev user and build 4 reports in the Report Builder
+  over "Sales (sample)" — table (region + category + revenue), kpi (total
+  revenue, `format: number`), bar (region × revenue), line (order_date by
+  month × revenue) — run each, and screenshot the rendered result into
+  `docs/report-charts/<type>.png` (chart visible, not the builder form;
+  consistent viewport across all shots of the batch).
 - **Cohesion:** one evidence-capture slice; no code changes.
-- **Files:** `docs/report-charts/*.png` (7 screenshots).
+- **Files:** `docs/report-charts/{table,kpi,bar,line}.png`.
 - **Prerequisites:** SD-03; local web + Sidekiq running; Playwright MCP
-  available in the session. **Dependents:** SD-05.
+  available in the session. **Dependents:** SD-05, SD-06, SD-09.
 - **Unknowns:** none. **Status:** ready.
 - **Acceptance criteria:**
-  1. Seven PNGs exist, one per type, each showing the rendered report
-     (chart visible, not the builder form).
+  1. Four PNGs exist, one per type, each showing the rendered report.
   2. Every report is a real saved report in the dev organization (created
      through the UI), so the manual's steps are reproducible.
 - **Validation:** the screenshots exist and are non-trivial in size; the
@@ -1437,35 +1444,148 @@ environment prerequisite of SD-04/SD-05, not a repository dependency.
 - **Contract:** outputs = screenshot evidence; rollback = delete the PNGs
   (and optionally the reports).
 
-#### SD-05 — Chart manual document with embedded evidence
+#### SD-05 — Chart evidence B: pie, donut, area
 
-- **Responsibility:** write `docs/report-charts-manual.md`: for each of the
-  7 types — what it is, when to use it, which fields/options the builder
-  offers for it (the `Report::VISUALIZATION_OPTIONS` allowlist: title,
-  legend, x/y axis titles for the cartesian types; format + decimals for
-  the KPI), the exact builder steps used with the sample data, and the
-  embedded screenshot from SD-04. Include an intro (how the sample data
-  was seeded), a per-type section, and a closing dashboard note (widgets
-  reuse the same rendering path). Every claim about behavior must match
-  the code (ChartDataBuilder rules: category axis from the first
-  non-numeric column, one series per numeric column, pie slices per row).
+- **Responsibility:** same session shape as SD-04: build and run 3 more
+  reports over "Sales (sample)" — pie (category × revenue), donut (region ×
+  units), area (order_date by month × revenue) — and screenshot each
+  rendered result into `docs/report-charts/<type>.png` (same viewport as
+  SD-04).
+- **Cohesion:** one evidence-capture slice; no code changes.
+- **Files:** `docs/report-charts/{pie,donut,area}.png`.
+- **Prerequisites:** SD-04 (same environment; the first four reports exist).
+  **Dependents:** SD-06, SD-09.
+- **Unknowns:** none. **Status:** ready.
+- **Acceptance criteria:**
+  1. Three PNGs exist, one per type, each showing the rendered report.
+  2. The reports are real saved reports in the dev organization.
+- **Validation:** screenshots exist and are non-trivial in size; the runner
+  lists the created reports with their types.
+- **Contract:** outputs = screenshot evidence; rollback = delete the PNGs
+  (and optionally the reports).
+
+#### SD-06 — Feature evidence: dashboards, widgets, filters
+
+- **Responsibility:** with the SD-04/SD-05 reports saved, drive the UI with
+  the Playwright MCP: create a dashboard, add widgets reusing the saved
+  reports (R-06 builder + read mode), duplicate the dashboard, and exercise
+  the global filter (R-07) where it maps to the sample model (e.g. region).
+  Screenshot dashboard read mode with widgets rendered, and the filtered
+  vs. unfiltered state, into `docs/report-charts/dashboard-*.png`.
+- **Cohesion:** one evidence-capture slice; no code changes.
+- **Files:** `docs/report-charts/dashboard-*.png` (3–4 screenshots).
+- **Prerequisites:** SD-05. **Dependents:** SD-10.
+- **Unknowns:** none. **Status:** ready.
+- **Acceptance criteria:**
+  1. Screenshots show dashboard read mode with rendered widgets (not the
+     builder form), plus a visible before/after filter state.
+  2. The dashboard and its widgets are real persisted records in the dev
+     organization, created through the UI.
+- **Validation:** screenshots exist and are non-trivial in size; the runner
+  lists the dashboard and its widget count.
+- **Contract:** outputs = screenshot evidence; rollback = delete the PNGs
+  (and optionally the dashboards).
+
+#### SD-07 — Feature evidence: run/export, data sources, upload, syncs
+
+- **Responsibility:** drive the data-surface flows with the Playwright MCP
+  and screenshot each: the data sources index and one source's show page;
+  the CSV upload flow (upload `sales_targets.csv` through the UI if SD-02
+  did not ingest it, otherwise screenshot the upload form); trigger a sync
+  and capture the sync jobs list with status/counters/duration (I-10); run
+  a saved report and capture the CSV export (R-08) — keep the downloaded
+  export as `docs/report-charts/export-sample.csv`. Files named
+  `docs/report-charts/{data-sources,data-source-show,upload,sync-jobs,export}.png`.
+- **Cohesion:** one evidence-capture slice; no code changes.
+- **Files:** `docs/report-charts/{data-sources,data-source-show,upload,sync-jobs,export}.png`,
+  optionally `docs/report-charts/export-sample.csv`.
+- **Prerequisites:** SD-05. **Dependents:** SD-10.
+- **Unknowns:** none. **Status:** ready.
+- **Acceptance criteria:**
+  1. Five PNGs exist showing the real UI states listed above (sync jobs
+     show a completed job with counters; the export screenshot pairs with
+     a real downloaded CSV).
+  2. No production code changed; any uploaded file follows the normal
+     pipeline (no direct DB writes from the session).
+- **Validation:** screenshots exist and are non-trivial in size; the export
+  CSV opens and matches the report's columns.
+- **Contract:** outputs = screenshot evidence (+ export CSV); rollback =
+  delete the PNGs/CSV (and optionally the uploaded target source).
+
+#### SD-08 — Feature evidence: modeling surfaces, tenant context, memberships
+
+- **Responsibility:** drive the modeling and administration surfaces with
+  the Playwright MCP and screenshot each: a dataset's show page with
+  preview/validate results (S-05), the dimensions/metrics management lists
+  (S-02), the dataset relationships UI (S-03), the tenant context page,
+  and the memberships index. Files named
+  `docs/report-charts/{dataset-show,dimensions,metrics,relationships,tenant-context,memberships}.png`.
+- **Cohesion:** one evidence-capture slice; no code changes.
+- **Files:** `docs/report-charts/{dataset-show,dimensions,metrics,relationships,tenant-context,memberships}.png`.
+- **Prerequisites:** SD-03 (the seeded model is the subject).
+  **Dependents:** SD-10.
+- **Unknowns:** none. **Status:** ready.
+- **Acceptance criteria:**
+  1. Six PNGs exist showing the real UI states listed above, with the
+     seeded "Sales (sample)" model visible where applicable.
+  2. No production code changed.
+- **Validation:** screenshots exist and are non-trivial in size.
+- **Contract:** outputs = screenshot evidence; rollback = delete the PNGs.
+
+#### SD-09 — User manual part 1: chart sections
+
+- **Responsibility:** write `docs/report-charts-manual.md` part 1: an
+  intro (what the app is, how the sample data was seeded, how to sign in),
+  then for each of the 7 types — what it is, when to use it, which
+  fields/options the builder offers for it (the
+  `Report::VISUALIZATION_OPTIONS` allowlist: title, legend, x/y axis
+  titles for the cartesian types; format + decimals for the KPI), the
+  exact numbered builder steps used with the sample data, and the embedded
+  screenshot from SD-04/SD-05. Every claim about behavior must match the
+  code (ChartDataBuilder rules: category axis from the first non-numeric
+  column, one series per numeric column, pie slices per row).
 - **Cohesion:** one documentation slice.
-- **Files:** `docs/report-charts-manual.md`, `README.md` (a one-line
-  pointer).
-- **Prerequisites:** SD-04. **Dependents:** none.
+- **Files:** `docs/report-charts-manual.md`.
+- **Prerequisites:** SD-05. **Dependents:** SD-10.
 - **Unknowns:** none. **Status:** ready.
 - **Acceptance criteria:**
   1. All 7 types documented with an embedded image that renders (relative
      path into `docs/report-charts/`).
   2. Builder steps are numbered and reproducible against the seeded data.
-  3. README links to the manual.
-- **Validation:** render check (paths resolve), rubocop unaffected
-  (markdown), full suite still green (no code changed).
-- **Contract:** outputs = the manual; rollback = delete the document.
+- **Validation:** render check (paths resolve); full suite still green (no
+  code changed).
+- **Contract:** outputs = the manual part 1; rollback = delete the
+  document.
 
-Batch order: **SD-01 → SD-02 → SD-03 → SD-04 → SD-05** (strictly linear;
-each consumes the previous one's output). One item per run, one commit per
-item, evidence appended to `docs/evidence.md` per the standing rules.
+#### SD-10 — User manual part 2: app features + README pointer
+
+- **Responsibility:** extend `docs/report-charts-manual.md` with feature
+  sections, each with numbered reproducible steps and the embedded
+  screenshots from SD-06..SD-08: dashboards & widgets (build, read mode,
+  duplicate), global filters, report run & CSV export, data ingestion
+  (sources, CSV upload, syncs & sync jobs), semantic modeling (datasets,
+  dimensions/metrics, relationships), and administration (tenant context,
+  memberships). Close with a short "where things live" section (routes
+  per §15). Add the one-line README pointer to the manual.
+- **Cohesion:** one documentation slice.
+- **Files:** `docs/report-charts-manual.md`, `README.md` (a one-line
+  pointer).
+- **Prerequisites:** SD-06, SD-07, SD-08, SD-09. **Dependents:** none.
+- **Unknowns:** none. **Status:** ready.
+- **Acceptance criteria:**
+  1. Every feature section embeds at least one image that renders
+     (relative path into `docs/report-charts/`).
+  2. Steps are numbered and reproducible against the seeded data.
+  3. README links to the manual.
+- **Validation:** render check (paths resolve); full suite still green (no
+  code changed).
+- **Contract:** outputs = the complete manual; rollback = delete the
+  document (and the README line).
+
+Batch order: **SD-01 → SD-02 → SD-03 → SD-04 → SD-05 → SD-06 → SD-07 →
+SD-08 → SD-09 → SD-10** (strictly linear; each consumes the previous
+ones' outputs). One item per run, one commit per item, evidence appended
+to `docs/evidence.md` per the standing rules.
 
 ---
 
