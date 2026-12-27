@@ -7,6 +7,8 @@
 # through registration. Idempotent: re-running the seed never duplicates.
 # Password is a documented development-only value — never seed real users.
 if Rails.env.local?
+  require "csv"
+
   user = User.find_or_create_by!(email_address: "owner@bi.local") do |u|
     u.password = "dev-password-1"
   end
@@ -14,5 +16,53 @@ if Rails.env.local?
   Membership.find_or_create_by!(organization: organization, user: user) do |m|
     m.role = "owner"
     m.status = "active"
+  end
+
+  # SD-02 — sample CSV data source ingested through the real I-06/I-04
+  # pipeline (§9): the committed sample file is stored through CsvUploadStore
+  # exactly like the upload controller does, the configuration carries the
+  # token, original filename and derived table name, and
+  # CsvUploadIngestionJob drives discovery, selection and the I-04 sync. The
+  # queue adapter is switched to :inline for the duration so seeding never
+  # relies on a running Sidekiq; the uploaded file is deleted by the
+  # pipeline's terminal-batch cleanup hook (I-06 AC 3).
+  #
+  # Idempotent (SD-02 AC 1): when the derived DataTable already exists and
+  # its analytics table holds every CSV row, ingestion is skipped — no new
+  # file copy, IngestionBatch or SyncJob. The committed sample file is
+  # deterministic, so a re-seed never needs a re-sync.
+  sample_csv = Rails.root.join("db/seeds_data/sales_transactions.csv")
+  table_name = Connectors::Csv.derive_table_name("sales_transactions.csv")
+  source = organization.data_sources.find_or_create_by!(name: "Sample Sales CSV") do |ds|
+    ds.adapter_type = "csv"
+  end
+
+  data_table = source.data_tables.find_by(table_name: table_name)
+  csv_row_count = CSV.foreach(sample_csv).count - 1
+  analytics_name = data_table ? Ingestion::SchemaManager.analytics_table_name(data_table) : nil
+  analytics_row_count = if analytics_name && Ingestion::SchemaManager.table_exists?(analytics_name)
+    ActiveRecord::Base.connection.select_value(
+      "SELECT count(*) FROM #{Ingestion::SchemaManager.quoted_table_name(analytics_name)}"
+    ).to_i
+  else
+    0
+  end
+
+  if data_table.nil? || analytics_row_count != csv_row_count
+    token = CsvUploadStore.store(File.open(sample_csv, "rb"))
+    source.update!(
+      configuration: source.configuration.merge(
+        "file_token" => token,
+        "original_filename" => "sales_transactions.csv",
+        "table_name" => table_name
+      )
+    )
+    previous_adapter = ActiveJob::Base.queue_adapter
+    ActiveJob::Base.queue_adapter = :inline
+    begin
+      CsvUploadIngestionJob.perform_now(organization.id, source.id, user.id)
+    ensure
+      ActiveJob::Base.queue_adapter = previous_adapter
+    end
   end
 end

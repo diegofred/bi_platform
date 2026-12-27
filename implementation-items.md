@@ -1263,7 +1263,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] H-06 — Backup/restore, deploy docs, staging (unblocked: VPS with Docker).
 - [x] H-07 — End-to-end acceptance (§28 flow).
 - [x] SD-01 — Sample CSV data files (see §9 for the item blocks).
-- [ ] SD-02 — Seeds: sample CSV data source ingested.
+- [x] SD-02 — Seeds: sample CSV data source ingested.
 - [ ] SD-03 — Seeds: demo dataset + dimensions/metrics materialized.
 - [ ] SD-04 — Chart evidence A: table, kpi, bar, line screenshots (see §9).
 - [ ] SD-05 — Chart evidence B: pie, donut, area screenshots.

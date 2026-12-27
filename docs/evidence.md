@@ -4828,3 +4828,77 @@ unit_price, amount — 12 months 2025-01..2025-12 × 4 regions × 3 categories �
   staging DDL.
 - Next: SD-02 wires `sales_transactions.csv` into `db/seeds.rb` through
   the real I-06/I-04 upload pipeline.
+
+## SD-02 — Seeds: sample CSV data source ingested (2026-12-27)
+
+**What was implemented:** `db/seeds.rb` now ingests the SD-01 sample file
+through the real I-06/I-04 pipeline in the dev organization: a
+`csv`-adapter DataSource "Sample Sales CSV" is created idempotently,
+`sales_transactions.csv` is stored through `CsvUploadStore.store`, the
+configuration carries `file_token`, `original_filename` and
+`table_name` (via `Connectors::Csv.derive_table_name`) exactly like the
+upload controller sets them, and `CsvUploadIngestionJob.perform_now`
+drives discovery → selection → sync. The ActiveJob queue adapter is
+switched to `:inline` for the duration of the ingestion (restored in an
+`ensure`), so seeding never relies on a running Sidekiq. Skip condition
+for idempotence: when the derived DataTable exists and its
+`analytics.dt<id>` table already holds exactly the CSV's row count, the
+ingestion is skipped entirely — no new file copy, batch or sync.
+
+**Changed files and responsibility:**
+- `db/seeds.rb` — the SD-02 slice above, inside the existing
+  `Rails.env.local?` guard (development-only, per §9 guardrails).
+
+**Acceptance criteria status:**
+1. `bin/rails db:seed` twice in a row → identical state: DataTable id
+   unchanged, still 1 SyncJob / 1 IngestionBatch (both `succeeded`),
+   analytics rows 432, `last_synced_at` unchanged. ✅
+2. After seeding, DataTable `sales_transactions` exists with inferred
+   typed columns (`order_id:integer, order_date:date, region:text,
+   category:text, product:text, units:integer, unit_price:numeric,
+   amount:numeric`), `selected_for_ingestion: true`, and
+   `analytics.dt5` holds all 432 CSV rows. ✅
+3. The uploaded file is deleted by the pipeline's terminal-batch cleanup
+   hook: `tmp/csv_uploads` is empty after seeding. ✅
+
+**Validation commands and results:**
+- `bin/rails db:seed` → exit 0 (twice; second run changes nothing —
+  verified with a `bin/rails runner` state dump before/after).
+- `bin/rails runner` state check → source id=9 (csv/active), DataTable
+  id=5 selected, 8 typed columns, `analytics.dt5` rows=432 == CSV rows,
+  SyncJob/IngestionBatch `succeeded`, 0 files under `tmp/csv_uploads`.
+- `bundle exec rspec spec/jobs/csv_upload_ingestion_job_spec.rb` →
+  exit 0, 11 examples, 0 failures (the pipeline slice this item drives).
+- `bundle exec rspec` (full suite) → 1457 examples, 28 failures — all 28
+  are the documented pre-existing environmental MySQL failures (local
+  MySQL service inactive, `127.0.0.1:3306` refused), identical to the
+  SD-01 baseline; this item touches only `db/seeds.rb`, which the test
+  suite never loads, so it cannot affect them.
+- `bundle exec rubocop` → `db/seeds.rb` clean (no offenses); the 9
+  offenses in `spec/requests/security_spec.rb` are pre-existing
+  (verified present on HEAD with this change stashed).
+- `bundle exec brakeman` → the single pre-existing Medium-confidence
+  warning on I-03's staging DDL (`schema_manager.rb:102`), identical
+  with the change stashed; no new warnings.
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- Migrations: none in this item.
+
+**Deviations from the contract:** none. Files are exactly `db/seeds.rb`;
+no gems, no production code outside the seeds. The item allows "skip the
+re-ingestion (or re-sync only when the file changed)" — the skip
+condition is implemented as "DataTable exists AND analytics row count
+equals the CSV row count", so a partial/empty analytics table is
+re-ingested on the next seed while a complete one is left untouched (the
+committed sample file is deterministic, so a re-sync is never needed).
+
+**Interface/permission/dependency changes:** none (no new gems, no
+routes/policies touched; the seed only drives the existing I-06 job).
+
+**Open items / follow-ups:**
+- Local MySQL service remains down (needs sudo to start); the 28
+  MySQL-path suite failures are environmental and pre-date this item.
+- Pre-existing (not this item): 9 rubocop offenses in
+  `spec/requests/security_spec.rb`; the single brakeman warning on
+  I-03's staging DDL.
+- Next: SD-03 creates the "Sales (sample)" dataset over this DataTable,
+  materializes it synchronously and defines the 4 dimensions + 3 metrics.
