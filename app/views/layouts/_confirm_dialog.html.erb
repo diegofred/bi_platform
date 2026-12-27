@@ -1,0 +1,14 @@
+<%# application-ui-experience: the shared destructive-action confirm dialog
+    (Turbo.setConfirmMethod renders it for data-turbo-confirm forms). A
+    native <dialog>: keyboard operable, dismissible with Escape, and the
+    consequence is stated as text before an explicit confirm or cancel. %>
+<dialog id="turbo-confirm"
+        class="m-auto w-96 max-w-[calc(100vw-2rem)] rounded-xl border border-surface-border bg-surface p-5 text-content shadow-lg backdrop:bg-black/50">
+  <p data-confirm-message class="text-sm text-content"></p>
+  <menu class="mt-4 flex justify-end gap-2">
+    <button value="cancel"
+            class="inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted">Cancel</button>
+    <button value="confirm"
+            class="inline-flex items-center rounded-md bg-danger px-3 py-2 text-sm font-medium text-white hover:opacity-90">Confirm</button>
+  </menu>
+</dialog>

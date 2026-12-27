@@ -4,35 +4,41 @@
     works without JavaScript; the dashboard_builder controller adds
     drag-to-reorder and drag-resize on top of the same inputs. The §13.2
     layout is derived server-side from these rows (no layout JSON input:
-    the identity rule and the layout validation are the server's job). %>
-<%= form_with model: dashboard, data: { controller: "dashboard-builder" } do |form| %>
+    the identity rule and the layout validation are the server's job).
+    Markup styled with the shared UI vocabulary; structure, targets and
+    round-trip buttons are unchanged. %>
+<%= form_with model: dashboard, data: { controller: "dashboard-builder" }, class: "flex flex-col gap-5" do |form| %>
   <% if dashboard.errors.any? %>
-    <ul>
-      <% dashboard.errors.full_messages.each do |message| %>
-        <li><%= message %></li>
-      <% end %>
-    </ul>
+    <div class="rounded-lg border border-danger bg-danger-soft px-4 py-3 text-sm text-danger">
+      <ul class="list-disc pl-4">
+        <% dashboard.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
   <% end %>
 
-  <div>
-    <%= form.label :name %>
-    <%= form.text_field :name, required: true, autofocus: true %>
-  </div>
-  <div>
-    <%= form.label :description %>
-    <%= form.text_area :description %>
-  </div>
-  <div>
-    <%= form.label :visibility %>
-    <%= form.select :visibility, Dashboard::VISIBILITIES, selected: dashboard.visibility %>
+  <div class="grid gap-4 sm:grid-cols-2">
+    <%= ui_form_field form, :name do %>
+      <%= ui_input form, :name, required: true, autofocus: true %>
+    <% end %>
+    <%= ui_form_field form, :description do %>
+      <%= ui_input form, :description, as: :text_area %>
+    <% end %>
+    <%= ui_form_field form, :visibility do %>
+      <%= ui_input form, :visibility, as: :select, collection: Dashboard::VISIBILITIES,
+                   selected: dashboard.visibility %>
+    <% end %>
   </div>
 
   <fieldset data-dashboard-builder-target="canvas"
             data-columns="<%= dashboard.layout.is_a?(Hash) && dashboard.layout["columns"].is_a?(Integer) ?
-                            dashboard.layout["columns"] : Dashboard::DEFAULT_COLUMNS %>">
-    <legend>Widgets</legend>
+                            dashboard.layout["columns"] : Dashboard::DEFAULT_COLUMNS %>"
+            class="flex flex-col gap-3 rounded-lg border border-surface-border p-4">
+    <legend class="px-1 text-sm font-semibold text-content">Widgets</legend>
     <%= form.fields_for :dashboard_widgets do |widget_fields| %>
-      <div class="widget-row" data-dashboard-builder-target="row"
+      <div class="widget-row flex flex-wrap items-end gap-3 rounded-lg bg-surface-muted p-3"
+           data-dashboard-builder-target="row"
            data-widget-id="<%= widget_fields.object.id %>"
            <% if widget_fields.object.persisted? %>
              draggable="true"
@@ -41,38 +47,58 @@
                           drop->dashboard-builder#drop"
            <% end %>>
         <%= widget_fields.hidden_field :id if widget_fields.object.persisted? %>
-        <%= widget_fields.label :report_id, "Report" %>
-        <%= widget_fields.collection_select :report_id, @reports, :id, :name,
-                                            prompt: "Choose a report" %>
-        <%= widget_fields.label :position, "Position" %>
-        <%= widget_fields.number_field :position, min: 0,
-                                       data: { dashboard_builder_target: "position" } %>
-        <%= widget_fields.label :width, "Width" %>
-        <%= widget_fields.number_field :width, min: 1,
-                                       data: { dashboard_builder_target: "width" } %>
-        <%= widget_fields.label :height, "Height" %>
-        <%= widget_fields.number_field :height, min: 1 %>
+        <div class="flex flex-col gap-1">
+          <%= widget_fields.label :report_id, "Report", class: "text-sm font-medium text-content" %>
+          <%= widget_fields.collection_select :report_id, @reports, :id, :name,
+                                              prompt: "Choose a report",
+                                              class: UiHelper::INPUT_CLASSES %>
+        </div>
+        <div class="flex flex-col gap-1">
+          <%= widget_fields.label :position, "Position", class: "text-sm font-medium text-content" %>
+          <%= widget_fields.number_field :position, min: 0,
+                                         data: { dashboard_builder_target: "position" },
+                                         class: "#{UiHelper::INPUT_CLASSES} max-w-24" %>
+        </div>
+        <div class="flex flex-col gap-1">
+          <%= widget_fields.label :width, "Width", class: "text-sm font-medium text-content" %>
+          <%= widget_fields.number_field :width, min: 1,
+                                         data: { dashboard_builder_target: "width" },
+                                         class: "#{UiHelper::INPUT_CLASSES} max-w-24" %>
+        </div>
+        <div class="flex flex-col gap-1">
+          <%= widget_fields.label :height, "Height", class: "text-sm font-medium text-content" %>
+          <%= widget_fields.number_field :height, min: 1,
+                                         class: "#{UiHelper::INPUT_CLASSES} max-w-24" %>
+        </div>
         <% if widget_fields.object.persisted? %>
           <button type="submit" name="builder_op"
-                  value="move_up:<%= widget_fields.object.id %>">Move up</button>
+                  value="move_up:<%= widget_fields.object.id %>"
+                  class="inline-flex items-center rounded-md border border-surface-border bg-surface px-2 py-2 text-xs font-medium text-content hover:bg-surface-muted">Move up</button>
           <button type="submit" name="builder_op"
-                  value="move_down:<%= widget_fields.object.id %>">Move down</button>
-          <%= widget_fields.label :_destroy, "Remove" %>
-          <%= widget_fields.check_box :_destroy %>
+                  value="move_down:<%= widget_fields.object.id %>"
+                  class="inline-flex items-center rounded-md border border-surface-border bg-surface px-2 py-2 text-xs font-medium text-content hover:bg-surface-muted">Move down</button>
+          <label class="flex items-center gap-2 text-sm text-danger">
+            <%= widget_fields.check_box :_destroy, class: "accent-brand" %>
+            Remove
+          </label>
         <% end %>
         <span data-dashboard-builder-target="handle"
-              data-action="pointerdown->dashboard-builder#resizeStart">Resize</span>
+              data-action="pointerdown->dashboard-builder#resizeStart"
+              class="cursor-ew-resize rounded-md border border-dashed border-surface-border px-2 py-1 text-xs text-content-muted">Resize</span>
       </div>
     <% end %>
   </fieldset>
 
   <% unless dashboard.new_record? %>
-    <div>
-      <%= label_tag :add_widget_report_id, "Add report as widget" %>
-      <%= select_tag :add_widget_report_id,
-                     options_from_collection_for_select(@reports, :id, :name),
-                     prompt: "Choose a report" %>
-      <button type="submit" name="builder_op" value="add_widget">Add widget</button>
+    <div class="flex flex-wrap items-end gap-3">
+      <div class="flex flex-col gap-1">
+        <%= label_tag :add_widget_report_id, "Add report as widget", class: "text-sm font-medium text-content" %>
+        <%= select_tag :add_widget_report_id,
+                       options_from_collection_for_select(@reports, :id, :name),
+                       prompt: "Choose a report", class: UiHelper::INPUT_CLASSES %>
+      </div>
+      <button type="submit" name="builder_op" value="add_widget"
+              class="inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted">Add widget</button>
     </div>
   <% end %>
 
@@ -83,34 +109,48 @@
       non-dimension or type-incompatible mapping with a stable error —
       same-named fields in different datasets are never auto-mapped). %>
   <% if dashboard.persisted? && dashboard.dashboard_widgets.any? %>
-    <fieldset>
-      <legend>Global filters</legend>
+    <fieldset class="flex flex-col gap-3 rounded-lg border border-surface-border p-4">
+      <legend class="px-1 text-sm font-semibold text-content">Global filters</legend>
       <% dashboard.filter_definitions.each do |filter| %>
-        <div class="filter-row">
-          <%= text_field_tag "dashboard[filters][#{filter[:id]}][label]", filter[:label],
-                             placeholder: "Filter label", aria: { label: "Filter label" } %>
-          <%= select_tag "dashboard[filters][#{filter[:id]}][operator]",
-                         options_for_select(Dashboard::GLOBAL_FILTER_OPERATORS, filter[:operator]) %>
-          <%= select_tag "dashboard[filters][#{filter[:id]}][data_type]",
-                         options_for_select(Dimension::DATA_TYPES, filter[:data_type]) %>
+        <div class="filter-row flex flex-wrap items-end gap-3 rounded-lg bg-surface-muted p-3">
+          <div class="flex flex-col gap-1">
+            <%= label_tag "dashboard_filters_#{filter[:id]}_label", "Filter label", class: "text-sm font-medium text-content" %>
+            <%= text_field_tag "dashboard[filters][#{filter[:id]}][label]", filter[:label],
+                               placeholder: "Filter label", aria: { label: "Filter label" },
+                               class: UiHelper::INPUT_CLASSES %>
+          </div>
+          <div class="flex flex-col gap-1">
+            <%= label_tag "dashboard_filters_#{filter[:id]}_operator", "Operator", class: "text-sm font-medium text-content" %>
+            <%= select_tag "dashboard[filters][#{filter[:id]}][operator]",
+                           options_for_select(Dashboard::GLOBAL_FILTER_OPERATORS, filter[:operator]),
+                           class: UiHelper::INPUT_CLASSES %>
+          </div>
+          <div class="flex flex-col gap-1">
+            <%= label_tag "dashboard_filters_#{filter[:id]}_data_type", "Data type", class: "text-sm font-medium text-content" %>
+            <%= select_tag "dashboard[filters][#{filter[:id]}][data_type]",
+                           options_for_select(Dimension::DATA_TYPES, filter[:data_type]),
+                           class: UiHelper::INPUT_CLASSES %>
+          </div>
           <% dashboard.dashboard_widgets.order(:position, :id).each do |widget| %>
-            <div>
+            <div class="flex flex-col gap-1">
               <%= label_tag "dashboard_filters_#{filter[:id]}_mappings_#{widget.id}",
-                            "Widget: #{widget.report&.name || 'unavailable'}" %>
+                            "Widget: #{widget.report&.name || 'unavailable'}", class: "text-sm font-medium text-content" %>
               <%= select_tag "dashboard[filters][#{filter[:id]}][mappings][#{widget.id}]",
                              options_for_select(widget_dimension_options(widget), filter[:mappings][widget.id]),
-                             prompt: "Not mapped" %>
+                             prompt: "Not mapped", class: UiHelper::INPUT_CLASSES %>
             </div>
           <% end %>
           <button type="submit" name="builder_op"
-                  value="remove_filter:<%= filter[:id] %>">Remove filter</button>
+                  value="remove_filter:<%= filter[:id] %>"
+                  class="inline-flex items-center rounded-md border border-surface-border bg-surface px-2 py-2 text-xs font-medium text-danger hover:bg-danger-soft">Remove filter</button>
         </div>
       <% end %>
-      <button type="submit" name="builder_op" value="add_filter">Add filter</button>
+      <button type="submit" name="builder_op" value="add_filter"
+              class="self-start inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted">Add filter</button>
     </fieldset>
   <% end %>
 
   <div>
-    <%= form.submit %>
+    <%= form.submit class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
   </div>
 <% end %>

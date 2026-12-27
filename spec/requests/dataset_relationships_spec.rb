@@ -24,7 +24,7 @@ RSpec.describe "Dataset relationships", type: :request do
       relationship = DatasetRelationship.last
       expect(relationship.status).to eq("active")
       expect(relationship.organization_id).to eq(organization.id)
-      expect(response).to redirect_to(dataset_path(dataset, anchor: "relationships"))
+      expect(response).to redirect_to(dataset_path(dataset, section: "relationships", anchor: "relationships"))
       expect(flash[:notice]).to eq("Relationship added.")
     end
 
@@ -33,7 +33,7 @@ RSpec.describe "Dataset relationships", type: :request do
            params: valid_params.deep_merge(dataset_relationship: { target_key: "missing_key" })
 
       expect(DatasetRelationship.count).to eq(0)
-      expect(response).to redirect_to(dataset_path(dataset, anchor: "relationships"))
+      expect(response).to redirect_to(dataset_path(dataset, section: "relationships", anchor: "relationships"))
       expect(flash[:alert]).to include("missing_key")
       expect(flash[:alert]).not_to include("SELECT")
     end
@@ -74,7 +74,7 @@ RSpec.describe "Dataset relationships", type: :request do
 
       expect { delete dataset_dataset_relationship_path(dataset, relationship) }
         .to change(DatasetRelationship, :count).by(-1)
-      expect(response).to redirect_to(dataset_path(dataset, anchor: "relationships"))
+      expect(response).to redirect_to(dataset_path(dataset, section: "relationships", anchor: "relationships"))
     end
 
     it "returns 404 for another organization's relationship" do

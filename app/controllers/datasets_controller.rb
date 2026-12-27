@@ -2,6 +2,9 @@ class DatasetsController < ApplicationController
   after_action :verify_authorized
   after_action :verify_policy_scoped, only: :index
 
+  # application-ui-experience: the dataset detail's Turbo Frame sections.
+  SECTIONS = %w[dimensions metrics relationships preview validation].freeze
+
   def index
     authorize Dataset
     @datasets = policy_scope(Current.organization.datasets.order(:created_at))
@@ -15,6 +18,14 @@ class DatasetsController < ApplicationController
   def show
     authorize dataset
     @schema_columns = schema_columns
+    @section = params[:section].to_s.presence_in(SECTIONS) || "dimensions"
+
+    # A Turbo Frame request for a non-default section returns only that
+    # section's frame, so switching sections updates the page in place.
+    if turbo_frame_request? && params[:section].to_s.presence_in(SECTIONS)
+      render partial: "datasets/section", locals: { section: @section, lazy: false }
+      return
+    end
 
     respond_to do |format|
       format.html
@@ -26,6 +37,7 @@ class DatasetsController < ApplicationController
   # HTML renders the show page with the preview panel filled in).
   def preview
     authorize dataset, :preview?
+    @section = "preview"
     @preview = DataModeling::DatasetPreview.new(dataset, limit: preview_limit).call
 
     respond_to do |format|
@@ -44,6 +56,7 @@ class DatasetsController < ApplicationController
   # relationships (JSON per §15; HTML renders the show page's panel).
   def validate
     authorize dataset, :validate?
+    @section = "validation"
     @validation = DataModeling::DatasetValidator.new(dataset).call
 
     respond_to do |format|

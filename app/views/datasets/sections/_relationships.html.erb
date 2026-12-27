@@ -1,0 +1,71 @@
+<%# Dataset section: relationships (S-03/S-05). Rendered inside the
+    dataset-relationships Turbo Frame. %>
+<section id="relationships">
+<%= render "shared/ui/card", title: "Relationships" do %>
+  <% if policy(@dataset).update? %>
+    <%= form_with model: [ @dataset, DatasetRelationship.new ], local: true, class: "mb-4 flex flex-wrap items-end gap-3" do |form| %>
+      <div class="flex flex-col gap-1">
+        <%= form.label :related_dataset_id, "Related dataset", class: "text-sm font-medium text-content" %>
+        <%= form.collection_select :related_dataset_id,
+                                   @dataset.organization.datasets.where.not(id: @dataset.id).order(:name),
+                                   :id, :name, include_blank: true,
+                                   class: UiHelper::INPUT_CLASSES %>
+      </div>
+      <div class="flex flex-col gap-1">
+        <%= form.label :cardinality, class: "text-sm font-medium text-content" %>
+        <%= ui_input form, :cardinality, as: :select, collection: DatasetRelationship::CARDINALITIES %>
+      </div>
+      <div class="flex flex-col gap-1">
+        <%= form.label :source_key, "Source key (this dataset's field)", class: "text-sm font-medium text-content" %>
+        <% if @schema_columns.present? %>
+          <%= ui_input form, :source_key, as: :select, collection: @schema_columns, include_blank: true %>
+        <% else %>
+          <%= ui_input form, :source_key %>
+        <% end %>
+      </div>
+      <div class="flex flex-col gap-1">
+        <%= form.label :target_key, "Target key (related dataset's field)", class: "text-sm font-medium text-content" %>
+        <%= ui_input form, :target_key %>
+      </div>
+      <%= form.hidden_field :relationship_type, value: "foreign_key" %>
+      <%= form.submit "Add relationship",
+                      class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
+    <% end %>
+  <% end %>
+
+  <% outgoing = @dataset.dataset_relationships.includes(:related_dataset).order(:id) %>
+  <% incoming = @dataset.incoming_dataset_relationships.includes(:dataset).order(:id) %>
+  <% if outgoing.empty? && incoming.empty? %>
+    <p class="text-sm text-content-muted">No relationships defined yet.</p>
+  <% else %>
+    <%= render "shared/ui/table", columns: ["Direction", "Related dataset", "Cardinality", "Keys", ""] do %>
+      <% outgoing.each do |relationship| %>
+        <tr class="hover:bg-surface-muted">
+          <td class="px-4 py-3"><%= ui_badge("outgoing", kind: :info) %></td>
+          <td class="px-4 py-3 font-medium text-content"><%= relationship.related_dataset.name %></td>
+          <td class="px-4 py-3 text-content-secondary"><%= relationship.cardinality %></td>
+          <td class="px-4 py-3 font-mono text-content-secondary"><%= relationship.source_key %> → <%= relationship.target_key %></td>
+          <td class="px-4 py-3 text-right">
+            <% if policy(relationship).destroy? %>
+              <%= button_to "Remove", dataset_dataset_relationship_path(@dataset, relationship), method: :delete,
+                            form_class: "inline",data: { turbo_confirm: "Remove this relationship? This cannot be undone." },
+
+                            class: "text-sm text-danger hover:opacity-80" %>
+            <% end %>
+          </td>
+        </tr>
+      <% end %>
+      <% incoming.each do |relationship| %>
+        <tr class="hover:bg-surface-muted">
+          <td class="px-4 py-3"><%= ui_badge("incoming") %></td>
+          <td class="px-4 py-3 font-medium text-content"><%= relationship.dataset.name %></td>
+          <td class="px-4 py-3 text-content-secondary"><%= relationship.cardinality %></td>
+          <td class="px-4 py-3 font-mono text-content-secondary"><%= relationship.source_key %> → <%= relationship.target_key %></td>
+          <td class="px-4 py-3"></td>
+        </tr>
+      <% end %>
+    <% end %>
+  <% end %>
+<% end %>
+
+</section>

@@ -1,9 +1,18 @@
-<h1>Update your password</h1>
+<h1 class="mb-4 text-lg font-semibold text-content">Update your password</h1>
 
-<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
-
-<%= form_with url: password_path(params[:token]), method: :put do |form| %>
-  <%= form.password_field :password, required: true, autocomplete: "new-password", placeholder: "Enter new password", maxlength: 72 %><br>
-  <%= form.password_field :password_confirmation, required: true, autocomplete: "new-password", placeholder: "Repeat new password", maxlength: 72 %><br>
-  <%= form.submit "Save" %>
+<%= form_with url: password_path(params[:token]), method: :put, class: "flex flex-col gap-4" do |form| %>
+  <div class="flex flex-col gap-1">
+    <%= form.label :password, "New password", class: "text-sm font-medium text-content" %>
+    <%= form.password_field :password, required: true, autocomplete: "new-password",
+                            placeholder: "Enter new password", maxlength: 72,
+                            class: UiHelper::INPUT_CLASSES %>
+  </div>
+  <div class="flex flex-col gap-1">
+    <%= form.label :password_confirmation, "Password confirmation", class: "text-sm font-medium text-content" %>
+    <%= form.password_field :password_confirmation, required: true, autocomplete: "new-password",
+                            placeholder: "Repeat the password", maxlength: 72,
+                            class: UiHelper::INPUT_CLASSES %>
+  </div>
+  <%= form.submit "Save",
+                  class: "inline-flex items-center justify-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
 <% end %>

@@ -1,5 +1,5 @@
-<h1>Edit dataset</h1>
-
-<%= render "form", dataset: @dataset %>
-
-<%= link_to "Back", datasets_path %>
+<%= render "shared/ui/page_header", title: "Edit dataset" %>
+<div class="max-w-3xl">
+  <%= render "form", dataset: @dataset %>
+</div>
+<%= link_to "Back", datasets_path, class: "mt-4 inline-block text-sm text-content-secondary hover:text-content" %>

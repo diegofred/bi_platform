@@ -1,0 +1,11 @@
+<%# Shared UI vocabulary (application-ui-experience): empty state with the
+    next action available to the user's role. %>
+<div class="rounded-xl border border-dashed border-surface-border bg-surface px-6 py-12 text-center">
+  <p class="text-sm font-medium text-content"><%= title %></p>
+  <% if local_assigns[:description] %>
+    <p class="mt-1 text-sm text-content-muted"><%= description %></p>
+  <% end %>
+  <% if local_assigns[:action] %>
+    <div class="mt-4"><%= action %></div>
+  <% end %>
+</div>

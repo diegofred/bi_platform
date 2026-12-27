@@ -1,77 +1,93 @@
-<%= form_with model: data_source do |form| %>
-  <% if data_source.errors.any? %>
-    <ul>
-      <% data_source.errors.full_messages.each do |message| %>
-        <li><%= message %></li>
-      <% end %>
-    </ul>
-  <% end %>
+<%= render "shared/ui/page_header", title: @data_source.persisted? ? "Edit data source" : "New data source" %>
 
-  <div>
-    <%= form.label :name %>
-    <%= form.text_field :name, required: true, autofocus: true %>
-  </div>
-  <div>
-    <%= form.label :adapter_type, "Adapter" %>
-    <%= form.select :adapter_type, DataSource::ADAPTER_TYPES, selected: data_source.adapter_type %>
-  </div>
-  <%# I-08 — guided configuration fields for the REST API adapter; they post
-      into the same configuration/credentials the connector reads. Blank
-      values keep the stored ones (write-only credentials, D-01 AC 2). The
-      JSON textareas below remain the advanced/complete form and win when
-      filled. Rendered server-side for a saved rest_api source (or a
-      validation re-render); the adapter select does not re-render them
-      client-side. %>
-  <% if data_source.adapter_type == "rest_api" %>
-    <fieldset>
-      <legend>REST API configuration</legend>
-      <div>
-        <%= label_tag "data_source[configuration][base_url]", "Base URL" %>
-        <%= text_field_tag "data_source[configuration][base_url]", data_source.configuration["base_url"],
-                           placeholder: "https://api.example.com" %>
-      </div>
-      <div>
-        <%= label_tag "data_source[configuration][path]", "Collection path" %>
-        <%= text_field_tag "data_source[configuration][path]", data_source.configuration["path"],
-                           placeholder: "/items" %>
-      </div>
-      <div>
-        <%= label_tag "data_source[configuration][pagination]", "Pagination" %>
-        <%= select_tag "data_source[configuration][pagination]",
-                       options_for_select(%w[page cursor link], data_source.configuration["pagination"] || "page") %>
-      </div>
-      <div>
-        <%= label_tag "data_source[configuration][per_page]", "Page size" %>
-        <%= number_field_tag "data_source[configuration][per_page]", data_source.configuration["per_page"],
-                             min: 1, placeholder: 100 %>
-      </div>
-      <div>
-        <%= label_tag "data_source[configuration][auth_type]", "Auth type" %>
-        <%= select_tag "data_source[configuration][auth_type]",
-                       options_for_select(%w[none api_key bearer], data_source.configuration["auth_type"] || "none") %>
-      </div>
-      <div>
-        <%= label_tag "data_source[credentials][api_key]", "API key" %>
+<div class="max-w-2xl">
+  <%= render "shared/ui/card" do %>
+    <%# application-ui-experience: keyboard focus moves to the first field
+        with a validation error; otherwise the first field keeps focus. %>
+    <% first_error_attribute = data_source.errors.attribute_names.first %>
+    <%= form_with model: data_source, class: "flex flex-col gap-4" do |form| %>
+      <% if data_source.errors[:base].any? %>
+        <div class="rounded-lg border border-danger bg-danger-soft px-4 py-3 text-sm text-danger">
+          <ul class="list-disc pl-4">
+            <% data_source.errors.full_messages_for(:base).each do |message| %>
+              <li><%= message %></li>
+            <% end %>
+          </ul>
+        </div>
+      <% end %>
+      <%= ui_form_field form, :name do %>
+        <%= ui_input form, :name, required: true,
+                     autofocus: first_error_attribute.nil? || first_error_attribute == :name %>
+      <% end %>
+
+      <%= ui_form_field form, :adapter_type, label: "Adapter" do %>
+        <%= ui_input form, :adapter_type, as: :select,
+                     collection: DataSource::ADAPTER_TYPES, selected: data_source.adapter_type %>
+      <% end %>
+
+      <%# I-08 — guided configuration fields for the REST API adapter; they post
+          into the same configuration/credentials the connector reads. Blank
+          values keep the stored ones (write-only credentials, D-01 AC 2). The
+          JSON textareas below remain the advanced/complete form and win when
+          filled. Rendered server-side for a saved rest_api source (or a
+          validation re-render); the adapter select does not re-render them
+          client-side. %>
+      <% if data_source.adapter_type == "rest_api" %>
+        <fieldset class="flex flex-col gap-4 rounded-lg border border-surface-border p-4">
+          <legend class="px-1 text-sm font-semibold text-content">REST API configuration</legend>
+          <%= ui_form_field form, :base_url, label: "Base URL" do %>
+            <%= text_field_tag "data_source[configuration][base_url]", data_source.configuration["base_url"],
+                               placeholder: "https://api.example.com", class: UiHelper::INPUT_CLASSES %>
+          <% end %>
+          <%= ui_form_field form, :path, label: "Collection path" do %>
+            <%= text_field_tag "data_source[configuration][path]", data_source.configuration["path"],
+                               placeholder: "/items", class: UiHelper::INPUT_CLASSES %>
+          <% end %>
+          <%= ui_form_field form, :pagination, label: "Pagination" do %>
+            <%= select_tag "data_source[configuration][pagination]",
+                           options_for_select(%w[page cursor link], data_source.configuration["pagination"] || "page"),
+                           class: UiHelper::INPUT_CLASSES %>
+          <% end %>
+          <%= ui_form_field form, :per_page, label: "Page size" do %>
+            <%= number_field_tag "data_source[configuration][per_page]", data_source.configuration["per_page"],
+                                 min: 1, placeholder: 100, class: UiHelper::INPUT_CLASSES %>
+          <% end %>
+          <%= ui_form_field form, :auth_type, label: "Auth type" do %>
+            <%= select_tag "data_source[configuration][auth_type]",
+                           options_for_select(%w[none api_key bearer], data_source.configuration["auth_type"] || "none"),
+                           class: UiHelper::INPUT_CLASSES %>
+          <% end %>
+          <%= ui_form_field form, :api_key, label: "API key" do %>
+            <%# Write-only: the stored secret is never rendered back (D-01 AC 2). %>
+            <%= password_field_tag "data_source[credentials][api_key]", nil, autocomplete: "off",
+                                   placeholder: data_source.persisted? ? "Leave blank to keep the stored key" : nil,
+                                   class: UiHelper::INPUT_CLASSES %>
+          <% end %>
+          <%= ui_form_field form, :bearer_token, label: "Bearer token" do %>
+            <%= password_field_tag "data_source[credentials][bearer_token]", nil, autocomplete: "off",
+                                   placeholder: data_source.persisted? ? "Leave blank to keep the stored token" : nil,
+                                   class: UiHelper::INPUT_CLASSES %>
+          <% end %>
+        </fieldset>
+      <% end %>
+
+      <%= ui_form_field form, :configuration_json,
+                        label: "Advanced configuration (JSON — overrides the fields above)" do %>
+        <%= ui_input form, :configuration_json, as: :text_area, rows: 5,
+                     class: "#{UiHelper::INPUT_CLASSES} font-mono" %>
+      <% end %>
+
+      <%= ui_form_field form, :credentials_json,
+                        label: "Advanced credentials (JSON — overrides the fields above)" do %>
         <%# Write-only: the stored secret is never rendered back (D-01 AC 2). %>
-        <%= password_field_tag "data_source[credentials][api_key]", nil, autocomplete: "off",
-                               placeholder: data_source.persisted? ? "Leave blank to keep the stored key" : nil %>
-      </div>
+        <%= ui_input form, :credentials_json, as: :text_area, rows: 3, autocomplete: "off",
+                     placeholder: data_source.persisted? ? "Leave blank to keep the stored credentials" : nil,
+                     class: "#{UiHelper::INPUT_CLASSES} font-mono" %>
+      <% end %>
+
       <div>
-        <%= label_tag "data_source[credentials][bearer_token]", "Bearer token" %>
-        <%= password_field_tag "data_source[credentials][bearer_token]", nil, autocomplete: "off",
-                               placeholder: data_source.persisted? ? "Leave blank to keep the stored token" : nil %>
+        <%= form.submit class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
       </div>
-    </fieldset>
+    <% end %>
   <% end %>
-  <div>
-    <%= form.label :configuration_json, "Advanced configuration (JSON — overrides the fields above)" %>
-    <%= form.text_area :configuration_json, rows: 5 %>
-  </div>
-  <div>
-    <%= form.label :credentials_json, "Advanced credentials (JSON — overrides the fields above)" %>
-    <%# Write-only: the stored secret is never rendered back (D-01 AC 2). %>
-    <%= form.text_area :credentials_json, rows: 3, autocomplete: "off",
-                       placeholder: data_source.persisted? ? "Leave blank to keep the stored credentials" : nil %>
-  </div>
-  <%= form.submit %>
-<% end %>
+</div>

@@ -33,3 +33,6 @@
 # Ignore the staging host's secret env file (H-06); keep the template.
 /deploy/.env*
 !/deploy/.env.example
+
+/app/assets/builds/*
+!/app/assets/builds/.keep

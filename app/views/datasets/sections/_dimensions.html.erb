@@ -1,0 +1,52 @@
+<%# Dataset section: dimensions (S-05). Rendered inside the
+    dataset-dimensions Turbo Frame. %>
+<section id="dimensions">
+<%= render "shared/ui/card", title: "Dimensions" do %>
+  <% if policy(@dataset).update? %>
+    <%= form_with model: [ @dataset, Dimension.new ], local: true, class: "mb-4 flex flex-wrap items-end gap-3" do |form| %>
+      <div class="flex flex-col gap-1">
+        <%= form.label :name, class: "text-sm font-medium text-content" %>
+        <%= ui_input form, :name, required: true %>
+      </div>
+      <div class="flex flex-col gap-1">
+        <%= form.label :field_name, "Field", class: "text-sm font-medium text-content" %>
+        <% if @schema_columns.present? %>
+          <%= ui_input form, :field_name, as: :select, collection: @schema_columns, include_blank: true %>
+        <% else %>
+          <%= ui_input form, :field_name %>
+        <% end %>
+      </div>
+      <div class="flex flex-col gap-1">
+        <%= form.label :data_type, "Data type", class: "text-sm font-medium text-content" %>
+        <%= ui_input form, :data_type, as: :select, collection: Dimension::DATA_TYPES %>
+      </div>
+      <%= form.submit "Add dimension",
+                      class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
+    <% end %>
+  <% end %>
+
+  <% dimensions = @dataset.dimensions.order(:position, :name) %>
+  <% if dimensions.empty? %>
+    <p class="text-sm text-content-muted">No dimensions defined yet.</p>
+  <% else %>
+    <%= render "shared/ui/table", columns: ["Name", "Field", "Type", ""] do %>
+      <% dimensions.each do |dimension| %>
+        <tr class="hover:bg-surface-muted">
+          <td class="px-4 py-3 font-medium text-content"><%= dimension.name %></td>
+          <td class="px-4 py-3 font-mono text-content-secondary"><%= dimension.field_name %></td>
+          <td class="px-4 py-3"><%= ui_badge(dimension.data_type) %></td>
+          <td class="px-4 py-3 text-right">
+            <% if policy(dimension).destroy? %>
+              <%= button_to "Remove", dataset_dimension_path(@dataset, dimension), method: :delete,
+                            form_class: "inline",data: { turbo_confirm: "Remove this dimension? This cannot be undone." },
+
+                            class: "text-sm text-danger hover:opacity-80" %>
+            <% end %>
+          </td>
+        </tr>
+      <% end %>
+    <% end %>
+  <% end %>
+<% end %>
+
+</section>

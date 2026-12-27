@@ -92,7 +92,7 @@ RSpec.describe "Datasets", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Sales")
       expect(response.body).to include("connector_items")
-      expect(response.body).to include("source_tables")
+      expect(response.body).to include("Source tables")
     end
 
     it "returns 404 for a dataset of another organization" do

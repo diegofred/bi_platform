@@ -1,58 +1,77 @@
-<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
-<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+<%# Dataset detail (application-ui-experience): summary card, structured
+    definition panel, and the five detail sections as Turbo Frames
+    (dimensions, metrics, relationships, preview, validation). The section
+    nav keeps the section addressable via ?section= for deep links and
+    browser history (turbo_action: advance). %>
+<%= render "shared/ui/page_header", title: @dataset.name,
+           description: @dataset.description,
+           actions: [
+             link_to("Back", datasets_path, class: "text-sm text-content-secondary hover:text-content"),
+             (link_to "Edit", edit_dataset_path(@dataset),
+                      class: "text-sm text-content-secondary hover:text-content" if policy(@dataset).update?)
+           ].compact %>
 
-<h1><%= @dataset.name %></h1>
-
-<p><%= @dataset.description %></p>
-
-<dl>
-  <dt>Status</dt>
-  <dd><%= @dataset.status %></dd>
-  <dt>Materialization strategy</dt>
-  <dd><%= @dataset.materialization_strategy %></dd>
-  <dt>Refresh interval</dt>
-  <dd><%= @dataset.refresh_interval.presence || "—" %></dd>
-  <dt>Current version</dt>
-  <dd><%= @dataset.current_version %></dd>
-</dl>
-
-<h2>Definition</h2>
-<pre><%= JSON.pretty_generate(@dataset.definition) %></pre>
-
-<h2>Source tables</h2>
-<ul>
-  <% @dataset.source_tables.each do |table| %>
-    <li><%= table.table_name %></li>
+<div class="grid gap-4 lg:grid-cols-2">
+  <%= render "shared/ui/card", title: "Summary" do %>
+    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <dt class="text-content-secondary">Status</dt>
+      <dd><%= ui_status_badge(@dataset.status) %></dd>
+      <dt class="text-content-secondary">Materialization strategy</dt>
+      <dd class="text-content"><%= @dataset.materialization_strategy %></dd>
+      <dt class="text-content-secondary">Refresh interval</dt>
+      <dd class="text-content"><%= @dataset.refresh_interval.presence || "—" %></dd>
+      <dt class="text-content-secondary">Current version</dt>
+      <dd class="text-content"><%= @dataset.current_version %></dd>
+    </dl>
   <% end %>
-</ul>
 
-<%= render "dimensions" %>
-<%= render "metrics" %>
-<%= render "relationships" %>
-<%= render "preview" %>
-<%= render "validation" %>
+  <%= render "shared/ui/card", title: "Definition" do %>
+    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <dt class="text-content-secondary">Source tables</dt>
+      <dd class="text-content">
+        <% if @dataset.source_tables.any? %>
+          <ul class="list-disc pl-4 font-mono text-xs">
+            <% @dataset.source_tables.each do |table| %>
+              <li><%= table.table_name %></li>
+            <% end %>
+          </ul>
+        <% else %>
+          —
+        <% end %>
+      </dd>
+    </dl>
+  <% end %>
+</div>
 
-<h2>Versions</h2>
-<table>
-  <thead>
-    <tr>
-      <th>Version</th>
-      <th>Created by</th>
-      <th>Created at</th>
-    </tr>
-  </thead>
-  <tbody>
+<nav aria-label="Dataset sections" data-controller="section-nav"
+     class="mt-6 flex flex-wrap gap-1 border-b border-surface-border">
+  <% DatasetsController::SECTIONS.each do |section| %>
+    <%= link_to section.humanize, dataset_path(@dataset, section: section),
+                data: { turbo_frame: "dataset-#{section}", turbo_action: "advance",
+                        section_nav_target: "link", section: section,
+                        action: "section-nav#select" },
+                class: "-mb-px rounded-t-md border border-transparent px-3 py-2 text-sm " \
+                       "#{@section == section ? 'border-surface-border border-b-surface bg-surface font-medium text-content' : 'text-content-secondary hover:text-content'}",
+                **(@section == section ? { "aria-current": "section" } : {}) %>
+  <% end %>
+</nav>
+
+<div class="mt-4">
+  <%= render "datasets/section", section: "dimensions", lazy: @section != "dimensions" %>
+  <%= render "datasets/section", section: "metrics", lazy: @section != "metrics" %>
+  <%= render "datasets/section", section: "relationships", lazy: @section != "relationships" %>
+  <%= render "datasets/section", section: "preview", lazy: @preview.nil? && @section != "preview" %>
+  <%= render "datasets/section", section: "validation", lazy: @validation.nil? && @section != "validation" %>
+</div>
+
+<%= render "shared/ui/card", title: "Versions", class: "mt-4" do %>
+  <%= render "shared/ui/table", columns: ["Version", "Created by", "Created at"] do %>
     <% @dataset.dataset_versions.order(:version).each do |version| %>
-      <tr>
-        <td><%= version.version %></td>
-        <td><%= version.created_by&.email_address || "—" %></td>
-        <td><%= version.created_at %></td>
+      <tr class="hover:bg-surface-muted">
+        <td class="px-4 py-3 font-medium text-content"><%= version.version %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= version.created_by&.email_address || "—" %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= version.created_at %></td>
       </tr>
     <% end %>
-  </tbody>
-</table>
-
-<% if policy(@dataset).update? %>
-  <p><%= link_to "Edit", edit_dataset_path(@dataset) %></p>
+  <% end %>
 <% end %>
-<%= link_to "Back", datasets_path %>

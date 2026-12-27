@@ -13,9 +13,9 @@ class DatasetRelationshipsController < ApplicationController
     @relationship = dataset.dataset_relationships.new(relationship_params)
 
     if @relationship.save
-      redirect_to dataset_path(dataset, anchor: "relationships"), notice: "Relationship added."
+      redirect_to dataset_path(dataset, section: "relationships", anchor: "relationships"), notice: "Relationship added."
     else
-      redirect_to dataset_path(dataset, anchor: "relationships"),
+      redirect_to dataset_path(dataset, section: "relationships", anchor: "relationships"),
                   alert: @relationship.errors.full_messages.to_sentence
     end
   end
@@ -23,7 +23,7 @@ class DatasetRelationshipsController < ApplicationController
   def destroy
     authorize relationship
     relationship.destroy!
-    redirect_to dataset_path(dataset, anchor: "relationships"), notice: "Relationship removed."
+    redirect_to dataset_path(dataset, section: "relationships", anchor: "relationships"), notice: "Relationship removed."
   end
 
   private

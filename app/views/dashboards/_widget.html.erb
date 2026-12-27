@@ -7,20 +7,21 @@
 <% layout_widgets = dashboard.layout.is_a?(Hash) && dashboard.layout["widgets"].is_a?(Array) ?
                       dashboard.layout["widgets"] : [] %>
 <% entry = layout_widgets.find { |candidate| candidate["id"] == widget.id } %>
-<div class="dashboard-widget" data-widget-id="<%= widget.id %>"
+<div class="dashboard-widget overflow-hidden rounded-xl border border-surface-border bg-surface shadow-sm"
+     data-widget-id="<%= widget.id %>"
      style="<%= widget_grid_style(entry, widget) %>">
-  <div class="widget-title">
+  <div class="widget-title border-b border-surface-border px-4 py-2 text-sm font-medium">
     <% if widget.report_available? %>
-      <%= link_to widget.report.name, report_path(widget.report) %>
+      <%= link_to widget.report.name, report_path(widget.report), class: "text-content hover:text-brand" %>
     <% else %>
-      <span data-widget-placeholder="true">Report no longer available</span>
+      <span data-widget-placeholder="true" class="text-content-muted">Report no longer available</span>
     <% end %>
   </div>
-  <div class="widget-body">
+  <div class="widget-body p-3">
     <% if state[:status] == :ok %>
       <%= render "reports/visualization", report: widget.report, result: state[:result] %>
     <% elsif state[:status] == :error || state[:status] == :invalid %>
-      <p class="widget-error"><%= state[:message] %></p>
+      <p class="widget-error text-sm text-danger"><%= state[:message] %></p>
     <% end %>
   </div>
 </div>

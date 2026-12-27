@@ -1,0 +1,26 @@
+<%# One dataset detail section (application-ui-experience): a Turbo Frame.
+    Non-default sections lazy-load with a skeleton placeholder; the active
+    section renders inline so deep links (?section=) work without a second
+    fetch. `lazy` is passed by the show template. %>
+<%= turbo_frame_tag "dataset-#{section}",
+                    **(lazy ? { src: dataset_path(@dataset, section: section), loading: "lazy",
+                                data: { controller: "frame-error" } } : {}) do %>
+  <% if lazy %>
+    <div data-frame-error-target="skeleton"
+         class="animate-pulse rounded-xl border border-surface-border bg-surface p-4" aria-hidden="true">
+      <div class="h-4 w-40 rounded bg-surface-muted"></div>
+      <div class="mt-3 h-3 w-full rounded bg-surface-muted"></div>
+      <div class="mt-2 h-3 w-2/3 rounded bg-surface-muted"></div>
+    </div>
+    <p class="sr-only">Loading <%= section.humanize %>…</p>
+    <div data-frame-error-target="error" hidden
+         class="rounded-xl border border-surface-border bg-surface p-4 text-sm">
+      <p class="text-content">Couldn't load the <%= section.humanize %> section.</p>
+      <%= link_to "Retry", dataset_path(@dataset, section: section),
+                  data: { turbo_frame: "dataset-#{section}" },
+                  class: "mt-2 inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
+    </div>
+  <% else %>
+    <%= render "datasets/sections/#{section}" %>
+  <% end %>
+<% end %>

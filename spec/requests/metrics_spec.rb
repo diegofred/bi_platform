@@ -30,7 +30,7 @@ RSpec.describe "Metrics", type: :request do
       expect { post dataset_metrics_path(dataset), params: valid_params }
         .to change { dataset.metrics.count }.by(1)
 
-      expect(response).to redirect_to(dataset_path(dataset, anchor: "metrics"))
+      expect(response).to redirect_to(dataset_path(dataset, section: "metrics", anchor: "metrics"))
     end
 
     it "rejects an unsupported aggregation with a stable error (S-02 AC 1)" do

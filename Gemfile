@@ -79,3 +79,5 @@ gem "redis", ">= 5.4"
 gem "mysql2", "~> 0.5"
 
 gem "rack-attack", ">= 6.8"
+
+gem "tailwindcss-rails", ">= 4.7"

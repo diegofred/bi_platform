@@ -48,28 +48,37 @@ services.
      https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js
    ```
 
-6. Create and prepare the databases (uses your OS user as the PostgreSQL role):
+6. Build the Tailwind stylesheet (the `tailwindcss-rails` gem bundles the
+   Tailwind executable; no Node toolchain needed):
+
+   ```sh
+   bin/rails tailwindcss:build
+   # during development, rebuild on change with:
+   bin/rails tailwindcss:watch
+   ```
+
+7. Create and prepare the databases (uses your OS user as the PostgreSQL role):
 
    ```sh
    bin/rails db:create db:prepare
    ```
 
-7. Start the web server:
+8. Start the web server:
 
    ```sh
    bin/rails server
    ```
 
-8. In a second terminal, start the Sidekiq worker:
+9. In a second terminal, start the Sidekiq worker:
 
    ```sh
    bundle exec sidekiq
    ```
 
-9. Verify the app: `curl localhost:3000/up` returns 200 with
+10. Verify the app: `curl localhost:3000/up` returns 200 with
    `{"status":"ok","postgresql":"ok","redis":"ok"}`.
 
-10. Smoke-test the worker (console):
+11. Smoke-test the worker (console):
 
    ```sh
    bin/rails console

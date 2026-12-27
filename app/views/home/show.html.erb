@@ -1,13 +1,42 @@
-<h1>BI Platform</h1>
+<%# Overview (application-ui-experience): the landing surface — a gateway
+    to the sections the user's role can reach. Links stay policy-gated;
+    the server denies regardless (T-03 AC 3). %>
+<%= render "shared/ui/page_header", title: "Overview",
+           description: "Signed in as #{Current.user.email_address} · #{Current.organization&.name}" %>
 
-<p>Signed in as <strong><%= Current.user.email_address %></strong>.</p>
+<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+  <% if policy(DataSource).index? %>
+    <%= render "shared/ui/card", title: "Data sources" do %>
+      <p class="text-sm text-content-secondary">Connect databases or upload files and manage ingestion.</p>
+      <p class="mt-3"><%= link_to "Open data sources", data_sources_path, class: "text-sm text-brand hover:underline" %></p>
+    <% end %>
+  <% end %>
 
-<%# UI hides unauthorized actions; the server denies them regardless (T-03 AC 3). %>
-<% if policy(DataSource).index? %>
-  <p><%= link_to "Data sources", data_sources_path %></p>
-<% end %>
-<% if policy(Membership).index? %>
-  <p><%= link_to "Members", memberships_path %></p>
-<% end %>
+  <% if policy(Dataset).index? %>
+    <%= render "shared/ui/card", title: "Datasets" do %>
+      <p class="text-sm text-content-secondary">Model dimensions and metrics over ingested tables.</p>
+      <p class="mt-3"><%= link_to "Open datasets", datasets_path, class: "text-sm text-brand hover:underline" %></p>
+    <% end %>
+  <% end %>
 
-<%= button_to "Sign out", session_path, method: :delete %>
+  <% if policy(Report).index? %>
+    <%= render "shared/ui/card", title: "Reports" do %>
+      <p class="text-sm text-content-secondary">Build reports without SQL and export results.</p>
+      <p class="mt-3"><%= link_to "Open reports", reports_path, class: "text-sm text-brand hover:underline" %></p>
+    <% end %>
+  <% end %>
+
+  <% if policy(Dashboard).index? %>
+    <%= render "shared/ui/card", title: "Dashboards" do %>
+      <p class="text-sm text-content-secondary">Compose reports into shared, filterable views.</p>
+      <p class="mt-3"><%= link_to "Open dashboards", dashboards_path, class: "text-sm text-brand hover:underline" %></p>
+    <% end %>
+  <% end %>
+
+  <% if policy(Membership).index? %>
+    <%= render "shared/ui/card", title: "Members" do %>
+      <p class="text-sm text-content-secondary">Manage the organization's members and roles.</p>
+      <p class="mt-3"><%= link_to "Open members", memberships_path, class: "text-sm text-brand hover:underline" %></p>
+    <% end %>
+  <% end %>
+</div>

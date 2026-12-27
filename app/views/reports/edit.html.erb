@@ -1,5 +1,5 @@
-<h1>Edit report</h1>
-
-<%= render "form", report: @report %>
-
-<%= link_to "Back", reports_path %>
+<%= render "shared/ui/page_header", title: "Edit report" %>
+<div class="max-w-3xl">
+  <%= render "form", report: @report %>
+</div>
+<%= link_to "Back", reports_path, class: "mt-4 inline-block text-sm text-content-secondary hover:text-content" %>

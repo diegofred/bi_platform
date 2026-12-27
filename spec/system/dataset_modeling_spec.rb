@@ -72,6 +72,9 @@ RSpec.describe "Modeling a dataset", type: :system do
       expect(page).to have_content("name")
     end
 
+    # application-ui-experience: sections are Turbo Frames — switch to the
+    # Metrics section before working in it.
+    click_on "Metrics"
     within "#metrics" do
       fill_in "Name", with: "Total"
       select "amount", from: "Field"
@@ -88,6 +91,7 @@ RSpec.describe "Modeling a dataset", type: :system do
     dataset = create(:dataset, :with_items_schema, organization: organization, name: "Sales")
     visit dataset_path(dataset)
 
+    click_on "Metrics"
     within "#metrics" do
       fill_in "Name", with: "Broken"
       fill_in "Expression (calculated metrics; leave field/aggregation empty)",
@@ -107,11 +111,13 @@ RSpec.describe "Modeling a dataset", type: :system do
 
     visit dataset_path(dataset)
 
+    click_on "Validation"
     within "#validation" do
       click_on "Validate"
     end
     expect(page).to have_content("The dataset model is valid")
 
+    click_on "Preview"
     within "#preview" do
       click_on "Preview rows"
     end
@@ -124,6 +130,7 @@ RSpec.describe "Modeling a dataset", type: :system do
     dataset = create(:dataset, :with_items_schema, organization: organization, name: "Sales")
     visit dataset_path(dataset)
 
+    click_on "Preview"
     within "#preview" do
       click_on "Preview rows"
     end

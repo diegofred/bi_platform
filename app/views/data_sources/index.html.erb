@@ -1,40 +1,36 @@
-<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
-<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+<%= render "shared/ui/page_header", title: "Data sources",
+           actions: (ui_button("New data source", new_data_source_path) if policy(DataSource).create?) %>
 
-<h1>Data sources</h1>
-
-<table>
-  <thead>
-    <tr>
-      <th>Name</th>
-      <th>Adapter</th>
-      <th>Status</th>
-      <th>Last tested</th>
-      <th>Last synced</th>
-      <th></th>
-    </tr>
-  </thead>
-  <tbody>
+<% if @data_sources.any? %>
+  <%= render "shared/ui/table", columns: ["Name", "Adapter", "Status", "Last tested", "Last synced", ""] do %>
     <% @data_sources.each do |data_source| %>
-      <tr>
-        <td><%= link_to data_source.name, data_source_path(data_source) %></td>
-        <td><%= data_source.adapter_type %></td>
-        <td><%= data_source.status %></td>
-        <td><%= data_source.last_tested_at %></td>
-        <td><%= data_source.last_synced_at %></td>
-        <td>
-          <% if policy(data_source).update? %>
-            <%= link_to "Edit", edit_data_source_path(data_source) %>
-          <% end %>
-          <% if policy(data_source).destroy? %>
-            <%= button_to "Delete", data_source_path(data_source), method: :delete, form_class: "inline" %>
-          <% end %>
+      <tr class="hover:bg-surface-muted">
+        <td class="px-4 py-3 font-medium">
+          <%= link_to data_source.name, data_source_path(data_source), class: "text-brand hover:underline" %>
+        </td>
+        <td class="px-4 py-3"><%= ui_badge(data_source.adapter_type.humanize) %></td>
+        <td class="px-4 py-3"><%= ui_status_badge(data_source.status) %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= data_source.last_tested_at.presence || "—" %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= data_source.last_synced_at.presence || "—" %></td>
+        <td class="px-4 py-3">
+          <div class="flex items-center justify-end gap-2">
+            <% if policy(data_source).update? %>
+              <%= link_to "Edit", edit_data_source_path(data_source),
+                          class: "text-sm text-content-secondary hover:text-content" %>
+            <% end %>
+            <% if policy(data_source).destroy? %>
+              <%= button_to "Delete", data_source_path(data_source), method: :delete,
+                            form_class: "inline",data: { turbo_confirm: "Delete this data source? This cannot be undone." },
+
+                            class: "text-sm text-danger hover:opacity-80" %>
+            <% end %>
+          </div>
         </td>
       </tr>
     <% end %>
-  </tbody>
-</table>
-
-<% if policy(DataSource).create? %>
-  <p><%= link_to "New data source", new_data_source_path %></p>
+  <% end %>
+<% else %>
+  <%= render "shared/ui/empty_state", title: "No data sources yet",
+             description: "Connect a database or upload a file to start ingesting data.",
+             action: (ui_button("New data source", new_data_source_path) if policy(DataSource).create?) %>
 <% end %>

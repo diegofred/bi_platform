@@ -18,12 +18,25 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icon.png">
 
-    <%# Includes all stylesheet files in app/assets/stylesheets %>
-    <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
+    <%# Compiled by tailwindcss-rails into app/assets/builds/tailwind.css %>
+    <%= stylesheet_link_tag :tailwind, "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
   </head>
 
-  <body>
-    <%= yield %>
+  <body class="min-h-screen bg-surface-muted font-sans text-content antialiased"
+        data-controller="navigation">
+    <a href="#main-content"
+       class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-content focus:shadow">Skip to content</a>
+    <div class="flex min-h-screen">
+      <%= render "layouts/sidebar" %>
+      <div class="flex min-h-screen w-full min-w-0 flex-col">
+        <%= render "layouts/mobile_nav" %>
+        <main id="main-content" class="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10">
+          <%= yield %>
+        </main>
+      </div>
+    </div>
+    <%= render "layouts/toasts" %>
+    <%= render "layouts/confirm_dialog" %>
   </body>
 </html>

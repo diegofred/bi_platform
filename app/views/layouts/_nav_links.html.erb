@@ -1,0 +1,17 @@
+<%# Shared sidebar navigation links (application-ui-experience): rendered by
+    the desktop sidebar and the mobile drawer so both surfaces stay in sync. %>
+<% nav_groups.each do |group| %>
+  <% entries = group[:entries].select { |entry| nav_entry_visible?(entry) } %>
+  <% next if entries.empty? %>
+  <div class="mt-4 first:mt-0">
+    <% if group[:label] %>
+      <p class="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-shell-muted"><%= group[:label] %></p>
+    <% end %>
+    <% entries.each do |entry| %>
+      <%= link_to entry.label, entry.path,
+            class: "block rounded-md px-3 py-2 text-sm " \
+                   "#{nav_entry_active?(entry) ? 'bg-shell-active text-white' : 'text-shell-text hover:bg-shell-hover'}",
+            **(nav_entry_active?(entry) ? { "aria-current": "page" } : {}) %>
+    <% end %>
+  </div>
+<% end %>

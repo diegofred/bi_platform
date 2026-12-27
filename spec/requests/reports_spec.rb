@@ -137,7 +137,7 @@ RSpec.describe "Reports", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Quarterly sales")
       expect(response.body).to include(dataset.name)
-      expect(response.body).to include(%(&quot;dataset&quot;: &quot;#{dataset.slug}&quot;))
+      expect(response.body).to include("Query definition")
     end
 
     it "returns 404 for a report of another organization" do

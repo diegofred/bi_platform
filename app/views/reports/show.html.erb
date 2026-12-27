@@ -1,77 +1,108 @@
-<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
-<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+<%# Report detail (application-ui-experience): summary and query definition
+    as structured panels (no raw JSON dump — the definition is presented as
+    readable fields), and the run surface with the chart layer. No SQL
+    internals ever appear (the engine's messages carry none). %>
+<%= render "shared/ui/page_header", title: @report.name,
+           description: @report.description,
+           actions: [
+             link_to("Back", reports_path, class: "text-sm text-content-secondary hover:text-content"),
+             (link_to "Edit", edit_report_path(@report),
+                      class: "text-sm text-content-secondary hover:text-content" if policy(@report).update?)
+           ].compact %>
 
-<h1><%= @report.name %></h1>
+<div class="grid gap-4 lg:grid-cols-2">
+  <%= render "shared/ui/card", title: "Summary" do %>
+    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <dt class="text-content-secondary">Dataset</dt>
+      <dd><%= link_to @report.dataset.name, dataset_path(@report.dataset), class: "text-brand hover:underline" %></dd>
+      <dt class="text-content-secondary">Dataset version</dt>
+      <dd class="text-content"><%= @report.dataset_version %></dd>
+      <dt class="text-content-secondary">Visualization</dt>
+      <dd class="text-content"><%= ui_badge(@report.visualization_type.humanize, kind: :info) %></dd>
+      <dt class="text-content-secondary">Status</dt>
+      <dd><%= ui_status_badge(@report.status) %></dd>
+      <dt class="text-content-secondary">Created by</dt>
+      <dd class="text-content"><%= @report.created_by&.email_address || "—" %></dd>
+      <dt class="text-content-secondary">Updated by</dt>
+      <dd class="text-content"><%= @report.updated_by&.email_address || "—" %></dd>
+    </dl>
+  <% end %>
 
-<p><%= @report.description %></p>
+  <%= render "shared/ui/card", title: "Query definition" do %>
+    <% definition = @report.query_definition %>
+    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <dt class="text-content-secondary">Dataset</dt>
+      <dd class="text-content"><%= @report.dataset.name %></dd>
+      <dt class="text-content-secondary">Dimensions</dt>
+      <dd class="font-mono text-xs text-content"><%= Array(definition["dimensions"]).presence&.join(", ") || "—" %></dd>
+      <dt class="text-content-secondary">Metrics</dt>
+      <dd class="font-mono text-xs text-content"><%= Array(definition["metrics"]).presence&.join(", ") || "—" %></dd>
+      <dt class="text-content-secondary">Filters</dt>
+      <dd class="text-content">
+        <% filters = Array(definition["filters"]) %>
+        <% if filters.any? %>
+          <% filters.each do |filter| %>
+            <span class="mr-2 inline-block rounded bg-surface-muted px-2 py-0.5 font-mono text-xs">
+              <%= filter["field"] %> <%= filter["operator"] %><%= " #{Array(filter["value"]).join(', ')}" if filter["value"].present? %>
+            </span>
+          <% end %>
+        <% else %>
+          —
+        <% end %>
+      </dd>
+      <dt class="text-content-secondary">Sort</dt>
+      <dd class="font-mono text-xs text-content">
+        <% sorts = Array(definition["sort"]) %>
+        <%= sorts.any? ? sorts.map { |s| "#{s['field']} #{s['direction']}" }.join(", ") : "—" %>
+      </dd>
+      <dt class="text-content-secondary">Limit</dt>
+      <dd class="text-content"><%= definition["limit"].presence || "—" %></dd>
+    </dl>
+  <% end %>
+</div>
 
-<dl>
-  <dt>Dataset</dt>
-  <dd><%= link_to @report.dataset.name, dataset_path(@report.dataset) %></dd>
-  <dt>Dataset version</dt>
-  <dd><%= @report.dataset_version %></dd>
-  <dt>Visualization</dt>
-  <dd><%= @report.visualization_type %></dd>
-  <dt>Status</dt>
-  <dd><%= @report.status %></dd>
-  <dt>Created by</dt>
-  <dd><%= @report.created_by&.email_address || "—" %></dd>
-  <dt>Updated by</dt>
-  <dd><%= @report.updated_by&.email_address || "—" %></dd>
-</dl>
-
-<h2>Query definition</h2>
-<pre><%= JSON.pretty_generate(@report.query_definition) %></pre>
-
-<%# R-01 — the run surface: results table or a safe, actionable error. No
-    SQL internals ever appear (the engine's messages carry none). R-03/R-04 —
-    every MVP visualization type renders through the chart layer
+<%# R-01 — the run surface: results table or a safe, actionable error.
+    R-03/R-04 — every MVP visualization type renders through the chart layer
     (ChartDataBuilder option JSON + chart_controller); the plain table below
     remains as the guard for a type the builder does not support. %>
-<h2>Results</h2>
-<% if @run_error %>
-  <div class="run-error" style="color:red"><%= @run_error %></div>
-<% elsif @result %>
-  <p>
-    <%= @result.row_count %> rows
-    (<%= @result.duration_ms %> ms<%= ", truncated" if @result.truncated %>)
-  </p>
-  <% if Visualization::ChartDataBuilder.supported?(@report.visualization_type) %>
-    <%= render "reports/visualization", report: @report, result: @result %>
-  <% elsif @result.rows.empty? %>
-    <p class="empty-results">The query returned no rows.</p>
-  <% else %>
-    <table class="report-results">
-      <thead>
-        <tr>
-          <% @result.columns.each do |column| %>
-            <th><%= column[:name] || column["name"] %></th>
-          <% end %>
-        </tr>
-      </thead>
-      <tbody>
+<%= render "shared/ui/card", title: "Results", class: "mt-4" do %>
+  <% if @run_error %>
+    <p class="text-sm text-danger"><%= @run_error %></p>
+  <% elsif @result %>
+    <p class="mb-3 text-sm text-content-secondary">
+      <%= @result.row_count %> rows
+      (<%= @result.duration_ms %> ms<%= ", truncated" if @result.truncated %>)
+    </p>
+    <% if Visualization::ChartDataBuilder.supported?(@report.visualization_type) %>
+      <%= render "reports/visualization", report: @report, result: @result %>
+    <% elsif @result.rows.empty? %>
+      <p class="text-sm text-content-muted">The query returned no rows.</p>
+    <% else %>
+      <%= render "shared/ui/table", columns: @result.columns.map { |c| c[:name] || c["name"] } do %>
         <% @result.rows.each do |row| %>
-          <tr>
+          <tr class="hover:bg-surface-muted">
             <% row.each do |value| %>
-              <td><%= value %></td>
+              <td class="px-4 py-2 text-content"><%= value %></td>
             <% end %>
           </tr>
         <% end %>
-      </tbody>
-    </table>
+      <% end %>
+    <% end %>
+  <% else %>
+    <p class="text-sm text-content-muted">This report has not been run in this session yet.</p>
   <% end %>
-<% else %>
-  <p class="not-run">This report has not been run in this session yet.</p>
-<% end %>
 
-<% if policy(@report).run? %>
-  <p><%= button_to "Run report", run_report_path(@report), method: :post %></p>
-  <%# R-08 — the CSV export surface: the same Analyst+ gate as run (an
-      export executes the report's query). A large result is queued by the
-      first click and the repeat click downloads the generated file. %>
-  <p><%= button_to "Export CSV", export_report_path(@report), method: :post %></p>
+  <% if policy(@report).run? %>
+    <div class="mt-4 flex flex-wrap gap-2">
+      <%= button_to "Run report", run_report_path(@report), method: :post,
+                    form_class: "inline",
+                    class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
+      <%# R-08 — the CSV export surface: the same Analyst+ gate as run (an
+          export executes the report's query). A large result is queued by
+          the first click and the repeat click downloads the generated file. %>
+      <%= button_to "Export CSV", export_report_path(@report), method: :post,
+                    form_class: "inline",
+                    class: "inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
+    </div>
+  <% end %>
 <% end %>
-<% if policy(@report).update? %>
-  <p><%= link_to "Edit", edit_report_path(@report) %></p>
-<% end %>
-<%= link_to "Back", reports_path %>

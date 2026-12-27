@@ -69,16 +69,20 @@ RSpec.describe "MVP acceptance — the §28 product flow", type: :system do
     expect(page).to have_no_content(ConnectorTestDatabase::PASSWORD)
 
     # §28 step 3 — test the connection; the outcome is recorded by the job
-    # and shown on the source page.
+    # and shown on the source page (label/value pair in the shared UI).
     perform_enqueued_jobs { click_on "Test connection" }
     visit data_source_path(source)
-    expect(page).to have_content("Test outcome: succeeded")
+    expect(page).to have_content("Test outcome")
+    expect(page).to have_content("succeeded")
 
-    # §28 step 4 — discover the available tables.
+    # §28 step 4 — discover the available tables (table name + column count
+    # as separate cells in the shared table treatment).
     perform_enqueued_jobs { click_on "Discover schema" }
     visit data_source_path(source)
-    expect(page).to have_content("connector_items (4 columns)")
-    expect(page).to have_content("connector_lookup (2 columns)")
+    expect(page).to have_content("connector_items")
+    expect(page).to have_content("4 columns")
+    expect(page).to have_content("connector_lookup")
+    expect(page).to have_content("2 columns")
 
     # §28 step 5 — select a table for ingestion.
     visit data_source_data_tables_path(source)
@@ -93,7 +97,7 @@ RSpec.describe "MVP acceptance — the §28 product flow", type: :system do
     visit data_source_path(source)
     perform_enqueued_jobs { click_on "Sync now (selected tables)" }
     expect(page).to have_content("Sync started for \"Sales DB\"")
-    expect(page).to have_content("succeeded")
+    expect(page).to have_content("Succeeded")
     expect(page).to have_content("connector_items")
 
     # §28 step 7 — create a dataset over the imported data; saving
@@ -116,6 +120,7 @@ RSpec.describe "MVP acceptance — the §28 product flow", type: :system do
     end
     expect(page).to have_content("Dimension added.")
 
+    click_on "Metrics"
     within "#metrics" do
       fill_in "Name", with: "Total revenue"
       select "amount", from: "Field"

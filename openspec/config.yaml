@@ -1,0 +1,103 @@
+schema: spec-driven
+githubCopilot:
+  cloudAgent: false
+
+context: |
+  Domain: BI Platform — a multi-tenant, self-service BI platform (Power BI /
+  Metabase-inspired) built as a Rails modular monolith: data sources and
+  connectors, ingestion (raw/staging/analytics), datasets with dimensions and
+  metrics, a query engine, reports and dashboards.
+  Authoritative documents:
+    - `bi_platform_rails_plan.md` is the authoritative architecture/behavior plan.
+    - `implementation-items.md` is the implementation handoff; its item blocks
+      (§3–6) are binding contracts and §7 is the build order.
+  Non-negotiables:
+    - Multi-tenancy: every business entity belongs to an organization; resolve
+      the tenant server-side only (never from client-sent params, cookies or
+      headers); scope every operation with `scoped(model)`; jobs receive
+      `organization_id` explicitly and re-resolve it via
+      `TenantContext.resolve_organization!`; every new tenant-owned resource
+      applies the T-04 shared isolation example
+      (`spec/support/tenant_isolation.rb`); every endpoint authorizes via
+      Pundit. Always include negative cross-tenant tests.
+    - Security: secrets encrypted or in credentials only (never in JSONB,
+      logs or responses); parameterized SQL; allowlists everywhere (adapters,
+      operators §11.3, aggregations §10.3); the frontend never sends
+      arbitrary SQL.
+    - Preserve the contracts the plan fixes: connector contract (§8), operator
+      allowlist (§11.3), aggregation set (§10.3), route conventions (§15),
+      tenant resolution rules (§6.3). A change may introduce a new interface
+      only when its own contract declares it; it must not alter interfaces,
+      permissions or behavior of previously completed items.
+    - UI constraints: Rails views + Hotwire + Stimulus + Tailwind; no React,
+      no SPA patterns; ECharts options come only from
+      `Visualization::ChartDataBuilder`.
+    - No drive-by fixes or refactors outside the item's allowed-files list;
+      stop and report instead of deviating silently when requirements
+      conflict or a prerequisite is missing.
+  Conventions:
+    - Tests: RSpec + FactoryBot (model, request, and system tests with
+      Capybara); run with `bundle exec rspec`.
+    - Quality and security gates: `bundle exec rubocop`,
+      `bundle exec brakeman`, `bundle exec bundler-audit`.
+    - `db/seeds.rb` is part of the development contract: idempotent,
+      development-only (`owner@bi.local` / Dev Organization plus the SD-02
+      sample CSV ingestion); re-running `bin/rails db:seed` must never
+      duplicate data or re-ingest.
+    - Record implementation evidence per item in `docs/evidence.md`: what was
+      implemented, changed files, deviations and reasons, validation commands
+      with exit codes and test counts, manual-check steps for UI items, and
+      open items.
+  Task conventions:
+    - Group tasks under `## N. Group Name` headings.
+    - Every task must be a checkbox in the form `- [ ] N.M Task description`.
+    - Each task must be small, focused, reference the relevant spec scenario
+      or item acceptance criteria, and sequence: tests → implementation →
+      refactor.
+rules:
+  evidence:
+    - "All evidence-evaluator output (screenshots, DOM captures, evidence-report.md)
+       is ALWAYS stored in `openspec/evidence/<change>/` — never inside
+       `openspec/changes/<change>/` and never in tmp/. Use `openspec/evidence/adhoc/`
+       for on-demand runs with no active change."
+  proposal:
+    - State what is out of scope.
+    - Include a rollback plan (application axis and, when relevant, data axis).
+    - Identify which previously completed items' contracts the change touches, and confirm none are altered.
+  specs:
+    - Use Given/When/Then format
+    - Reference existing patterns before inventing new ones
+    - For any tenant-owned resource, cover authorization and tenant isolation with positive and negative scenarios
+  testing:
+    - Every spec scenario has corresponding test coverage
+    - Run focused tests for the touched area before the full suite; compare against the last green commit as the baseline and separate pre-existing failures from new ones
+    - Never weaken or delete existing tests (especially system tests) to make a change pass
+operations:
+  apply:
+    guidance:
+      - "Verify local services before any work touching the database, jobs or
+        cache: `pg_isready` must accept connections and `redis-cli ping` must
+        return PONG. If a required service is down, stop and report; never
+        downgrade integration tests to stubs."
+      - "Run focused tests first (`bundle exec rspec spec/<area>`), then the
+        full suite (`bundle exec rspec`)."
+      - "Run quality and security gates: `bundle exec rubocop`, `bundle exec
+        brakeman`, `bundle exec bundler-audit`."
+      - "For new migrations: `bin/rails db:migrate`, then `db:rollback` and
+        re-migrate to prove reversibility."
+      - "For UI-facing changes, run `bundle exec rspec spec/system` and verify
+        observable states with code and system assertions, not screenshots
+        alone."
+      - Do not run `bin/rails server` during the apply phase
+      - Prefer small, focused diffs; keep each implementation change under ~30 lines when possible
+      - "After the last task of a change that touches the web UI, run the
+        `evidence-evaluator` skill (Playwright BI-domain-expert validation of
+        every screen, under Owner, Viewer and cross-organization identities)
+        and leave its report in `openspec/evidence/<change>/` (never inside
+        the change folder). Resolve Blocker/Major findings before archiving."
+  archive:
+    guidance:
+      - Summarize the archive outcome before finishing, noting any spec deltas applied.
+      - "Confirm the change's evidence in `docs/evidence.md` is complete
+        (validation commands with exit codes, deviations, manual-check steps)
+        before archiving."

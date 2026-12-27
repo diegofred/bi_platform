@@ -1,0 +1,45 @@
+<%# Application shell — mobile top bar and drawer (application-ui-experience):
+    on narrow viewports the sidebar collapses into a top bar with a menu
+    button; the drawer is a dialog managed by navigation_controller (toggle,
+    escape-to-close, focus trap). The desktop sidebar works without
+    JavaScript; the drawer is the only hard JS dependency on mobile. %>
+<div class="lg:hidden">
+  <header class="flex items-center justify-between bg-shell-bg px-4 py-3 text-shell-text">
+    <%= link_to "BI Platform", root_path, class: "text-base font-semibold tracking-tight" %>
+    <button type="button" data-navigation-target="toggle" data-action="navigation#toggle"
+            aria-controls="mobile-nav-drawer" aria-expanded="false"
+            class="rounded-md p-2 hover:bg-shell-hover">
+      <span class="sr-only">Open navigation menu</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+      </svg>
+    </button>
+  </header>
+  <div id="mobile-nav-drawer" role="dialog" aria-modal="true" aria-label="Navigation menu"
+       data-navigation-target="drawer" hidden
+       class="fixed inset-0 z-40 flex">
+    <div class="w-64 max-w-[80%] overflow-y-auto bg-shell-bg px-3 py-4 text-shell-text">
+      <div class="flex items-center justify-between px-2 pb-2">
+        <span class="text-base font-semibold">BI Platform</span>
+        <% tip_id = "tip-drawer-#{SecureRandom.hex(4)}" %>
+        <button type="button" data-action="navigation#close" popovertarget="<%= tip_id %>"
+                aria-describedby="<%= tip_id %>" class="rounded-md p-2 hover:bg-shell-hover">
+          <span class="sr-only">Close navigation menu</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M6 18L18 6" />
+          </svg>
+        </button>
+        <%= render "shared/ui/tooltip", id: tip_id, text: "Close navigation menu" %>
+      </div>
+      <%= render "layouts/nav_links" %>
+      <% if Current.user %>
+        <div class="mt-4 border-t border-shell-border px-2 pt-4">
+          <p class="truncate px-1 text-sm"><%= Current.user.email_address %></p>
+          <%= button_to "Sign out", session_path, method: :delete,
+                class: "mt-2 w-full rounded-md bg-shell-hover px-3 py-2 text-sm hover:bg-shell-active" %>
+        </div>
+      <% end %>
+    </div>
+    <div class="flex-1 bg-black/50" data-action="click->navigation#close"></div>
+  </div>
+</div>

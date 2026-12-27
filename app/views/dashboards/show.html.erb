@@ -1,9 +1,17 @@
-<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
-<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+<%# Dashboard read mode (application-ui-experience): page header, the
+    global filter form (R-07), and the §13.2 widget grid. %>
+<%= render "shared/ui/page_header", title: @dashboard.name,
+           description: @dashboard.description,
+           actions: [
+             link_to("Back", dashboards_path, class: "text-sm text-content-secondary hover:text-content"),
+             (link_to "Edit", edit_dashboard_path(@dashboard),
+                      class: "text-sm text-content-secondary hover:text-content" if policy(@dashboard).update?),
+             (button_to "Duplicate", duplicate_dashboard_path(@dashboard), method: :post,
+                        form_class: "inline",
+                        class: "text-sm text-content-secondary hover:text-content" if policy(@dashboard).duplicate?)
+           ].compact %>
 
-<h1><%= @dashboard.name %></h1>
-<p><%= @dashboard.description %></p>
-<p>Visibility: <%= @dashboard.visibility %></p>
+<div class="mb-4"><%= ui_badge("Visibility: #{@dashboard.visibility}") %></div>
 
 <%# R-07 — the read mode's global filter form: one input per declared
     filter. Submitting re-renders the dashboard with the filters applied
@@ -13,20 +21,25 @@
     no-JavaScript path. %>
 <% if @dashboard.filter_definitions.any? %>
   <%= form_tag dashboard_path(@dashboard), method: :get,
-               data: { controller: "filter", action: "change->filter#submit" } do %>
-    <fieldset>
-      <legend>Filters</legend>
+               data: { controller: "filter", action: "change->filter#submit" },
+               class: "mb-6 rounded-xl border border-surface-border bg-surface p-4 shadow-sm" do %>
+    <fieldset class="flex flex-wrap items-end gap-3">
+      <legend class="text-sm font-semibold text-content">Filters</legend>
       <% @applied_filters.each do |filter| %>
-        <div>
-          <%= label_tag "filters_#{filter[:id]}", filter[:label] %>
-          <%= text_field_tag "filters[#{filter[:id]}]", filter[:raw] %>
+        <div class="flex flex-col gap-1">
+          <%= label_tag "filters_#{filter[:id]}", filter[:label], class: "text-sm font-medium text-content" %>
+          <%= text_field_tag "filters[#{filter[:id]}]", filter[:raw], class: UiHelper::INPUT_CLASSES %>
           <% if filter[:error] %>
-            <span class="filter-error"><%= filter[:error] %></span>
+            <span class="text-sm text-danger"><%= filter[:error] %></span>
           <% end %>
         </div>
       <% end %>
-      <%= submit_tag "Apply filters" %>
-      <%= link_to "Clear", dashboard_path(@dashboard) %>
+      <div class="flex items-center gap-2">
+        <%= submit_tag "Apply filters",
+                       class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
+        <%= link_to "Clear", dashboard_path(@dashboard),
+                    class: "text-sm text-content-secondary hover:text-content" %>
+      </div>
     </fieldset>
   <% end %>
 <% end %>
@@ -46,12 +59,6 @@
 </div>
 
 <% if @widget_states.empty? %>
-  <p>No widgets yet.</p>
-<% end %>
-
-<% if policy(@dashboard).update? %>
-  <%= link_to "Edit", edit_dashboard_path(@dashboard) %>
-<% end %>
-<% if policy(@dashboard).duplicate? %>
-  <%= button_to "Duplicate", duplicate_dashboard_path(@dashboard), method: :post, form_class: "inline" %>
+  <%= render "shared/ui/empty_state", title: "No widgets yet.",
+             description: "Add reports as widgets from the dashboard builder." %>
 <% end %>

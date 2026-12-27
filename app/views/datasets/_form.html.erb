@@ -1,51 +1,51 @@
-<%= form_with model: dataset do |form| %>
+<%= form_with model: dataset, class: "flex flex-col gap-4" do |form| %>
   <% if dataset.errors.any? %>
-    <ul>
-      <% dataset.errors.full_messages.each do |message| %>
-        <li><%= message %></li>
-      <% end %>
-    </ul>
+    <div class="rounded-lg border border-danger bg-danger-soft px-4 py-3 text-sm text-danger">
+      <ul class="list-disc pl-4">
+        <% dataset.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
   <% end %>
 
-  <div>
-    <%= form.label :name %>
-    <%= form.text_field :name, required: true, autofocus: true %>
-  </div>
-  <div>
-    <%= form.label :description %>
-    <%= form.text_area :description %>
-  </div>
-  <div>
-    <%= form.label :materialization_strategy, "Materialization strategy" %>
-    <%= form.select :materialization_strategy, Dataset::MATERIALIZATION_STRATEGIES,
-                    selected: dataset.materialization_strategy %>
-  </div>
-  <div>
-    <%= form.label :refresh_interval, "Refresh interval (minutes)" %>
-    <%= form.number_field :refresh_interval, min: 1 %>
+  <div class="grid gap-4 sm:grid-cols-2">
+    <%= ui_form_field form, :name do %>
+      <%= ui_input form, :name, required: true, autofocus: true %>
+    <% end %>
+    <%= ui_form_field form, :description do %>
+      <%= ui_input form, :description, as: :text_area %>
+    <% end %>
+    <%= ui_form_field form, :materialization_strategy, label: "Materialization strategy" do %>
+      <%= ui_input form, :materialization_strategy, as: :select,
+                   collection: Dataset::MATERIALIZATION_STRATEGIES,
+                   selected: dataset.materialization_strategy %>
+    <% end %>
+    <%= ui_form_field form, :refresh_interval, label: "Refresh interval (minutes)" do %>
+      <%= ui_input form, :refresh_interval, as: :number_field, min: 1 %>
+    <% end %>
   </div>
 
   <%# S-05 — guided builder: the dataset models the ingested tables chosen
       here; the ids are validated against the organization's own DataTables
       (the advanced definition_json path stays available to API callers). %>
-  <fieldset>
-    <legend>Source tables</legend>
+  <fieldset class="flex flex-col gap-2 rounded-lg border border-surface-border p-4">
+    <legend class="px-1 text-sm font-semibold text-content">Source tables</legend>
     <%= hidden_field_tag "dataset[source_table_ids][]", "" %>
     <% @source_tables.each do |table| %>
-      <div>
+      <label class="flex items-center gap-2 text-sm text-content">
         <%= check_box_tag "dataset[source_table_ids][]", table.id,
                           dataset.definition_source_table_ids.include?(table.id),
-                          id: "dataset_source_table_#{table.id}" %>
-        <%= label_tag "dataset_source_table_#{table.id}",
-                      "#{table.table_name} (#{table.data_source.name})" %>
-      </div>
+                          id: "dataset_source_table_#{table.id}", class: "accent-brand" %>
+        <%= table.table_name %> (<%= table.data_source.name %>)
+      </label>
     <% end %>
     <% if @source_tables.empty? %>
-      <p>No tables discovered yet — run discovery on a data source first.</p>
+      <p class="text-sm text-content-muted">No tables discovered yet — run discovery on a data source first.</p>
     <% end %>
   </fieldset>
 
   <div>
-    <%= form.submit %>
+    <%= form.submit class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
   </div>
 <% end %>

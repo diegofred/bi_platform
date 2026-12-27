@@ -1,5 +1,3 @@
-<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
-<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
 
 <h1>Tables — <%= @data_source.name %></h1>
 <p>Adapter: <%= @data_source.adapter_type %> · Last discovery: <%= @data_source.last_discovery_at %></p>

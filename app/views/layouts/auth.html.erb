@@ -1,0 +1,32 @@
+<%# Application shell — public entry layout (application-ui-experience):
+    sign-in, registration and password pages render the same visual language
+    in a centered entry card, without the authenticated sidebar shell. %>
+<!DOCTYPE html>
+<html>
+  <head>
+    <title><%= content_for(:title) || "Bi Platform" %></title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="application-name" content="Bi Platform">
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <%= yield :head %>
+    <link rel="icon" href="/icon.png" type="image/png">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icon.png">
+    <%# Compiled by tailwindcss-rails into app/assets/builds/tailwind.css %>
+    <%= stylesheet_link_tag :tailwind, "data-turbo-track": "reload" %>
+    <%= javascript_importmap_tags %>
+  </head>
+
+  <body class="flex min-h-screen items-center justify-center bg-surface-muted px-4 font-sans text-content antialiased">
+    <main id="main-content" class="w-full max-w-sm">
+      <div class="mb-6 text-center">
+        <%= link_to "BI Platform", root_path, class: "text-xl font-semibold tracking-tight" %>
+      </div>
+      <div class="rounded-xl border border-surface-border bg-surface p-6 shadow-sm">
+        <%= yield %>
+      </div>
+    </main>
+    <%= render "layouts/toasts" %>
+  </body>
+</html>

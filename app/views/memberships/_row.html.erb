@@ -1,0 +1,25 @@
+<tr id="membership_<%= membership.id %>" class="hover:bg-surface-muted">
+  <td class="px-4 py-3 font-medium text-content"><%= membership.user.email_address %></td>
+  <td class="px-4 py-3"><%= ui_badge(membership.role, kind: membership.role == "owner" ? :info : :neutral) %></td>
+  <td class="px-4 py-3"><%= ui_status_badge(membership.status) %></td>
+  <td class="px-4 py-3">
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <% if policy(membership).update? %>
+        <% roles = Membership.roles.keys %>
+        <% roles -= %w[owner] unless policy(Membership).grant_owner? %>
+        <%= form_with model: membership, class: "inline flex items-center gap-2",
+                      data: { turbo_stream: true } do |form| %>
+          <%= form.select :role, roles, selected: membership.role, class: UiHelper::INPUT_CLASSES %>
+          <%= form.submit "Change role",
+                          class: "inline-flex items-center rounded-md border border-surface-border bg-surface px-2 py-2 text-xs font-medium text-content hover:bg-surface-muted" %>
+        <% end %>
+      <% end %>
+      <% if policy(membership).destroy? %>
+        <%= button_to "Remove", membership_path(membership), method: :delete,
+                      form_class: "inline", data: { turbo_stream: true },data: { turbo_confirm: "Remove this member? This cannot be undone." },
+
+                      class: "text-sm text-danger hover:opacity-80" %>
+      <% end %>
+    </div>
+  </td>
+</tr>

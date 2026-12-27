@@ -1,17 +1,21 @@
+<%# Dataset section: validation (S-05). Rendered inside the
+    dataset-validation Turbo Frame; the button_to round trip stays
+    frame-scoped. %>
 <section id="validation">
-  <h2>Validation</h2>
-
+<%= render "shared/ui/card", title: "Validation" do %>
   <% if policy(@dataset).validate? %>
-    <%= button_to "Validate", validate_dataset_path(@dataset) %>
+    <%= button_to "Validate", validate_dataset_path(@dataset),
+                  form_class: "inline mb-3",
+                  class: "inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
   <% end %>
 
   <% if @validation %>
     <% if @validation[:valid] %>
-      <p>The dataset model is valid: every dimension, metric and relationship
+      <p class="text-sm text-success">The dataset model is valid: every dimension, metric and relationship
          resolves against the current schema.</p>
     <% else %>
-      <p>The dataset model has validation errors:</p>
-      <ul>
+      <p class="text-sm text-content">The dataset model has validation errors:</p>
+      <ul class="mt-2 list-disc pl-5 text-sm text-danger">
         <% @validation[:dimensions].each do |dimension| %>
           <% dimension[:errors].each do |message| %>
             <li>Dimension <%= dimension[:name] %> <%= message %></li>
@@ -30,4 +34,6 @@
       </ul>
     <% end %>
   <% end %>
+<% end %>
+
 </section>

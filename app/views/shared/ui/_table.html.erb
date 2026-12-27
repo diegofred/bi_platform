@@ -1,0 +1,17 @@
+<%# Shared UI vocabulary (application-ui-experience): data table shell —
+    sticky header, row hover, responsive collapse on narrow viewports.
+    `tbody_id` lets stream responses target the row container. %>
+<div class="overflow-x-auto rounded-xl border border-surface-border bg-surface shadow-sm">
+  <table class="w-full min-w-[36rem] text-left text-sm">
+    <thead class="sticky top-0 bg-surface-muted text-xs uppercase tracking-wide text-content-secondary">
+      <tr>
+        <% columns.each do |column| %>
+          <th scope="col" class="px-4 py-3 font-medium"><%= column %></th>
+        <% end %>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-surface-border" <%= tag.attributes(id: tbody_id) if local_assigns[:tbody_id] %>>
+      <%= yield %>
+    </tbody>
+  </table>
+</div>

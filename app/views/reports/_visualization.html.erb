@@ -17,12 +17,12 @@
      result: result,
      metric_formats: metric_formats
    ) %>
-<div class="report-visualization"
+<div class="report-visualization rounded-xl border border-surface-border bg-surface p-4"
      data-controller="chart"
      data-chart-options-value="<%= options.to_json %>">
   <div data-chart-target="mount">
     <% if options["empty"] %>
-      <p class="empty-results">The query returned no rows.</p>
+      <p class="empty-results text-sm text-content-muted">The query returned no rows.</p>
     <% elsif options["type"] == "kpi" %>
       <div class="kpi">
         <% if options["title"].present? %>

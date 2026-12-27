@@ -1,50 +1,66 @@
-<h1>Sync configuration — <%= @data_table.table_name %></h1>
-<p>Source: <%= link_to @data_source.name, data_source_path(@data_source) %> · Last discovery: <%= @data_source.last_discovery_at %></p>
-<% if @data_table.errors.any? %>
-  <div style="color:red">
-    <ul>
-      <% @data_table.errors.full_messages.each do |message| %>
-        <li><%= message %></li>
-      <% end %>
-    </ul>
-  </div>
-<% end %>
+<%= render "shared/ui/page_header", title: "Sync configuration — #{@data_table.table_name}",
+           description: "Source: #{@data_source.name} · Last discovery: #{@data_source.last_discovery_at}",
+           actions: [link_to("Back to tables", data_source_data_tables_path(@data_source),
+                             class: "text-sm text-content-secondary hover:text-content")] %>
 
-<%= form_with model: @data_table,
-              url: data_source_data_table_sync_configuration_path(@data_source, @data_table),
-              method: :patch do |form| %>
-  <fieldset>
-    <legend>Sync strategy</legend>
-    <%= form.radio_button :sync_strategy, "full_refresh" %>
-    <%= form.label :sync_strategy, "Full refresh (reload every row on each sync)", value: "full_refresh" %>
-    <br>
-    <%= form.radio_button :sync_strategy, "incremental" %>
-    <%= form.label :sync_strategy, "Incremental (read only rows after the cursor)", value: "incremental" %>
-  </fieldset>
-
-  <fieldset>
-    <legend>Cursor column <small>(incremental only)</small></legend>
-    <label for="cursor_column">Cursor column</label>
-    <%= select_tag "data_table[sync_configuration][cursor_column]",
-                   options_for_select(@data_table.column_names, @data_table.cursor_column),
-                   include_blank: "— none —", id: "cursor_column" %>
-    <p>Must be a column of this table, typically a timestamp or the primary key.</p>
-  </fieldset>
-
-  <fieldset>
-    <legend>Primary key columns</legend>
-    <input type="hidden" name="data_table[primary_key_metadata][]" value="">
-    <% @data_table.column_names.each do |name| %>
-      <label>
-        <%= check_box_tag "data_table[primary_key_metadata][]", name,
-                          @data_table.primary_key_metadata.to_a.include?(name), id: "pk_#{name}" %>
-        <%= name %>
-      </label>
-      <br>
+<div class="max-w-2xl">
+  <%= render "shared/ui/card" do %>
+    <% if @data_table.errors.any? %>
+      <div class="mb-4 rounded-lg border border-danger bg-danger-soft px-4 py-3 text-sm text-danger">
+        <ul class="list-disc pl-4">
+          <% @data_table.errors.full_messages.each do |message| %>
+            <li><%= message %></li>
+          <% end %>
+        </ul>
+      </div>
     <% end %>
-  </fieldset>
 
-  <%= form.submit "Save sync configuration" %>
-<% end %>
+    <%= form_with model: @data_table,
+                  url: data_source_data_table_sync_configuration_path(@data_source, @data_table),
+                  method: :patch, class: "flex flex-col gap-4" do |form| %>
+      <fieldset class="flex flex-col gap-2 rounded-lg border border-surface-border p-4">
+        <legend class="px-1 text-sm font-semibold text-content">Sync strategy</legend>
+        <label class="flex items-center gap-2 text-sm">
+          <%= form.radio_button :sync_strategy, "full_refresh", class: "accent-brand" %>
+          Full refresh (reload every row on each sync)
+        </label>
+        <label class="flex items-center gap-2 text-sm">
+          <%= form.radio_button :sync_strategy, "incremental", class: "accent-brand" %>
+          Incremental (read only rows after the cursor)
+        </label>
+      </fieldset>
 
-<p><%= link_to "Back to tables", data_source_data_tables_path(@data_source) %></p>
+      <fieldset class="flex flex-col gap-2 rounded-lg border border-surface-border p-4">
+        <legend class="px-1 text-sm font-semibold text-content">
+          Cursor column <span class="font-normal text-content-muted">(incremental only)</span>
+        </legend>
+        <div class="flex flex-col gap-1">
+          <%= label_tag "cursor_column", "Cursor column", class: "text-sm font-medium text-content" %>
+          <%= select_tag "data_table[sync_configuration][cursor_column]",
+                         options_for_select(@data_table.column_names, @data_table.cursor_column),
+                         include_blank: "— none —", id: "cursor_column",
+                         class: UiHelper::INPUT_CLASSES %>
+        </div>
+        <p class="text-xs text-content-muted">Must be a column of this table, typically a timestamp or the primary key.</p>
+      </fieldset>
+
+      <fieldset class="flex flex-col gap-2 rounded-lg border border-surface-border p-4">
+        <legend class="px-1 text-sm font-semibold text-content">Primary key columns</legend>
+        <input type="hidden" name="data_table[primary_key_metadata][]" value="">
+        <% @data_table.column_names.each do |name| %>
+          <label class="flex items-center gap-2 text-sm">
+            <%= check_box_tag "data_table[primary_key_metadata][]", name,
+                              @data_table.primary_key_metadata.to_a.include?(name), id: "pk_#{name}",
+                              class: "accent-brand" %>
+            <%= name %>
+          </label>
+        <% end %>
+      </fieldset>
+
+      <div>
+        <%= form.submit "Save sync configuration",
+                        class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
+      </div>
+    <% end %>
+  <% end %>
+</div>

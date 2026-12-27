@@ -306,7 +306,9 @@ RSpec.describe "Data sources", type: :request do
 
       get data_source_path(source)
 
-      expect(response.body).to include("Test outcome: failed")
+      # application-ui-experience: the outcome renders as a label/value pair
+      expect(response.body).to include("Test outcome")
+      expect(response.body).to include("failed")
       expect(response.body).to include("could not connect to the PostgreSQL server")
     end
 

@@ -1,21 +1,37 @@
-<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
-<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+<h1 class="mb-4 text-lg font-semibold text-content">Create your account</h1>
 
-<h1>Create your account</h1>
-
-<%= form_with model: @user, url: registration_path do |form| %>
+<%= form_with model: @user, url: registration_path, class: "flex flex-col gap-4" do |form| %>
   <% if @user.errors.any? %>
-    <ul>
-      <% @user.errors.full_messages.each do |message| %>
-        <li><%= message %></li>
-      <% end %>
-    </ul>
+    <div class="rounded-lg border border-danger bg-danger-soft px-4 py-3 text-sm text-danger">
+      <ul class="list-disc pl-4">
+        <% @user.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
   <% end %>
-  <%= form.email_field :email_address, required: true, autofocus: true, autocomplete: "username", placeholder: "Enter your email address", value: @user.email_address %><br>
-  <%= form.password_field :password, required: true, autocomplete: "new-password", placeholder: "Choose a password (min. 8 characters)", maxlength: 72 %><br>
-  <%= form.password_field :password_confirmation, required: true, autocomplete: "new-password", placeholder: "Repeat the password", maxlength: 72 %><br>
-  <%= form.submit "Sign up" %>
+  <div class="flex flex-col gap-1">
+    <%= form.label :email_address, "Email address", class: "text-sm font-medium text-content" %>
+    <%= form.email_field :email_address, required: true, autofocus: true,
+                         autocomplete: "username", placeholder: "Enter your email address",
+                         value: @user.email_address, class: UiHelper::INPUT_CLASSES %>
+  </div>
+  <div class="flex flex-col gap-1">
+    <%= form.label :password, "Password", class: "text-sm font-medium text-content" %>
+    <%= form.password_field :password, required: true, autocomplete: "new-password",
+                            placeholder: "Choose a password (min. 8 characters)", maxlength: 72,
+                            class: UiHelper::INPUT_CLASSES %>
+  </div>
+  <div class="flex flex-col gap-1">
+    <%= form.label :password_confirmation, "Password confirmation", class: "text-sm font-medium text-content" %>
+    <%= form.password_field :password_confirmation, required: true, autocomplete: "new-password",
+                            placeholder: "Repeat the password", maxlength: 72,
+                            class: UiHelper::INPUT_CLASSES %>
+  </div>
+  <%= form.submit "Sign up",
+                  class: "inline-flex items-center justify-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
 <% end %>
-<br>
 
-<%= link_to "Already have an account? Sign in", new_session_path %>
+<div class="mt-4 text-sm">
+  <%= link_to "Already have an account? Sign in", new_session_path, class: "text-brand hover:underline" %>
+</div>

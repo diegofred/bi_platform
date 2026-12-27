@@ -1,48 +1,30 @@
-<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
-<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+<%= render "shared/ui/page_header", title: "Members" %>
 
-<h1>Members</h1>
-
-<table>
-  <thead>
-    <tr>
-      <th>Email</th>
-      <th>Role</th>
-      <th>Status</th>
-      <th></th>
-    </tr>
-  </thead>
-  <tbody>
-    <% @memberships.each do |membership| %>
-      <tr>
-        <td><%= membership.user.email_address %></td>
-        <td><%= membership.role %></td>
-        <td><%= membership.status %></td>
-        <td>
-          <% if policy(membership).update? %>
-            <% roles = Membership.roles.keys %>
-            <% roles -= %w[owner] unless policy(Membership).grant_owner? %>
-            <%= form_with model: membership, class: "inline" do |form| %>
-              <%= form.select :role, roles, selected: membership.role %>
-              <%= form.submit "Change role" %>
-            <% end %>
-          <% end %>
-          <% if policy(membership).destroy? %>
-            <%= button_to "Remove", membership_path(membership), method: :delete, form_class: "inline" %>
-          <% end %>
-        </td>
-      </tr>
-    <% end %>
-  </tbody>
-</table>
+<%= render "shared/ui/table", columns: ["Email", "Role", "Status", ""], tbody_id: "members-table-body" do %>
+  <% @memberships.each do |membership| %>
+    <%= render "memberships/row", membership: membership %>
+  <% end %>
+<% end %>
 
 <% if policy(Membership).create? %>
-  <h2>Add member</h2>
-  <%= form_with url: memberships_path do |form| %>
-    <% roles = Membership.roles.keys %>
-    <% roles -= %w[owner] unless policy(Membership).grant_owner? %>
-    <%= form.email_field :email_address, required: true, autofocus: true, placeholder: "user@example.com" %>
-    <%= form.select :role, roles, selected: "viewer" %>
-    <%= form.submit "Add member" %>
-  <% end %>
+  <div class="mt-6 max-w-xl">
+    <%= render "shared/ui/card", title: "Add member" do %>
+      <%= form_with url: memberships_path, class: "flex flex-wrap items-end gap-3",
+                    data: { turbo_stream: true } do |form| %>
+        <% roles = Membership.roles.keys %>
+        <% roles -= %w[owner] unless policy(Membership).grant_owner? %>
+        <div class="flex flex-col gap-1">
+          <%= form.label :email_address, "Email", class: "text-sm font-medium text-content" %>
+          <%= form.email_field :email_address, required: true, autofocus: true,
+                               placeholder: "user@example.com", class: UiHelper::INPUT_CLASSES %>
+        </div>
+        <div class="flex flex-col gap-1">
+          <%= form.label :role, "Role", class: "text-sm font-medium text-content" %>
+          <%= form.select :role, roles, selected: "viewer", class: UiHelper::INPUT_CLASSES %>
+        </div>
+        <%= form.submit "Add member",
+                        class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
+      <% end %>
+    <% end %>
+  </div>
 <% end %>

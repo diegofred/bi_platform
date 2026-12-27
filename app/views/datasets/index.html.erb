@@ -1,38 +1,35 @@
-<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
-<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+<%= render "shared/ui/page_header", title: "Datasets",
+           actions: (ui_button("New dataset", new_dataset_path) if policy(Dataset).create? && @datasets.any?) %>
 
-<h1>Datasets</h1>
-
-<table>
-  <thead>
-    <tr>
-      <th>Name</th>
-      <th>Status</th>
-      <th>Strategy</th>
-      <th>Version</th>
-      <th></th>
-    </tr>
-  </thead>
-  <tbody>
+<% if @datasets.any? %>
+  <%= render "shared/ui/table", columns: ["Name", "Status", "Strategy", "Version", ""] do %>
     <% @datasets.each do |dataset| %>
-      <tr>
-        <td><%= link_to dataset.name, dataset_path(dataset) %></td>
-        <td><%= dataset.status %></td>
-        <td><%= dataset.materialization_strategy %></td>
-        <td><%= dataset.current_version %></td>
-        <td>
-          <% if policy(dataset).update? %>
-            <%= link_to "Edit", edit_dataset_path(dataset) %>
-          <% end %>
-          <% if policy(dataset).destroy? %>
-            <%= button_to "Delete", dataset_path(dataset), method: :delete, form_class: "inline" %>
-          <% end %>
+      <tr class="hover:bg-surface-muted">
+        <td class="px-4 py-3 font-medium">
+          <%= link_to dataset.name, dataset_path(dataset), class: "text-brand hover:underline" %>
+        </td>
+        <td class="px-4 py-3"><%= ui_status_badge(dataset.status) %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= dataset.materialization_strategy %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= dataset.current_version %></td>
+        <td class="px-4 py-3">
+          <div class="flex items-center justify-end gap-2">
+            <% if policy(dataset).update? %>
+              <%= link_to "Edit", edit_dataset_path(dataset),
+                          class: "text-sm text-content-secondary hover:text-content" %>
+            <% end %>
+            <% if policy(dataset).destroy? %>
+              <%= button_to "Delete", dataset_path(dataset), method: :delete,
+                            form_class: "inline",
+                            data: { turbo_confirm: "Delete this dataset? This cannot be undone." },
+                            class: "text-sm text-danger hover:opacity-80" %>
+            <% end %>
+          </div>
         </td>
       </tr>
     <% end %>
-  </tbody>
-</table>
-
-<% if policy(Dataset).create? %>
-  <p><%= link_to "New dataset", new_dataset_path %></p>
+  <% end %>
+<% else %>
+  <%= render "shared/ui/empty_state", title: "No datasets yet.",
+             description: "Model a dataset over a data source's ingested tables.",
+             action: (ui_button("New dataset", new_dataset_path) if policy(Dataset).create?) %>
 <% end %>

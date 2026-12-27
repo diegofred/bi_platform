@@ -1,64 +1,50 @@
-<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
-<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+<%= render "shared/ui/page_header", title: "Sync history — #{@data_source.name}",
+           description: "Adapter: #{@data_source.adapter_type} · Last synced: #{@data_source.last_synced_at}",
+           actions: [
+             (link_to "Back to source", data_source_path(@data_source),
+                      class: "text-sm text-content-secondary hover:text-content"),
+             (button_to "Sync now (selected tables)", data_source_sync_path(@data_source), method: :post,
+                        form_class: "inline",
+                        class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" if policy(@data_source).sync?)
+           ].compact %>
 
-<h1>Sync history — <%= @data_source.name %></h1>
-<p>Adapter: <%= @data_source.adapter_type %> · Last synced: <%= @data_source.last_synced_at %></p>
-
-<% if policy(@data_source).sync? %>
-  <%= button_to "Sync now (selected tables)", data_source_sync_path(@data_source), method: :post %>
-<% end %>
-
-<% if @sync_jobs.any? %>
-  <table>
-    <thead>
-      <tr>
-        <th>Started</th>
-        <th>Status</th>
-        <th>Duration</th>
-        <th>Strategy</th>
-        <th>Read</th>
-        <th>Written</th>
-        <th>Rejected</th>
-        <th>Error</th>
+<%# application-ui-experience: the history is a Turbo Frame marked for
+    in-place auto-refresh only while an operation is in progress; without
+    JavaScript the server-rendered content plus manual reload remains. %>
+<%= turbo_frame_tag "sync-history",
+                    data: { controller: "auto-refresh",
+                            auto_refresh_active_value: @sync_jobs.any? { |job| !job.status.in?(SyncJob::TERMINAL_STATUSES) },
+                            auto_refresh_interval_value: 3000 } do %>
+  <% if @sync_jobs.any? %>
+  <%= render "shared/ui/table",
+             columns: ["Started", "Status", "Duration", "Strategy", "Read", "Written", "Rejected", "Error"] do %>
+    <% @sync_jobs.each do |job| %>
+      <tr class="hover:bg-surface-muted">
+        <td class="px-4 py-3 text-content"><%= job.started_at || job.created_at %></td>
+        <td class="px-4 py-3"><%= ui_status_badge(job.status) %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= sync_duration(job) %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= job.metadata["strategy"] %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= job.records_read %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= job.records_written %></td>
+        <td class="px-4 py-3 text-content-secondary"><%= job.records_rejected %></td>
+        <td class="px-4 py-3 text-danger"><%= safe_error_summary(job) if job.error_summary.present? %></td>
       </tr>
-    </thead>
-    <tbody>
-      <% @sync_jobs.each do |job| %>
-        <tr>
-          <td><%= job.started_at || job.created_at %></td>
-          <td><%= job.status %></td>
-          <td><%= sync_duration(job) %></td>
-          <td><%= job.metadata["strategy"] %></td>
-          <td><%= job.records_read %></td>
-          <td><%= job.records_written %></td>
-          <td><%= job.records_rejected %></td>
-          <td>
-            <% if job.error_summary.present? %>
-              <span style="color:red"><%= safe_error_summary(job) %></span>
-            <% end %>
-          </td>
+      <% (@batches_by_job[job.id] || []).each do |batch| %>
+        <tr class="bg-surface-muted/50 text-content-secondary hover:bg-surface-muted">
+          <td class="px-4 py-2 pl-8 text-xs">· <%= batch.data_table.table_name %></td>
+          <td class="px-4 py-2"><%= ui_status_badge(batch.status) %></td>
+          <td class="px-4 py-2 text-xs"><%= sync_duration(batch) %></td>
+          <td class="px-4 py-2"></td>
+          <td class="px-4 py-2 text-xs"><%= batch.records_read %></td>
+          <td class="px-4 py-2 text-xs"><%= batch.records_written %></td>
+          <td class="px-4 py-2 text-xs"><%= batch.records_rejected %></td>
+          <td class="px-4 py-2 text-xs text-danger"><%= safe_batch_errors(batch) if batch.error_details.present? %></td>
         </tr>
-        <% (@batches_by_job[job.id] || []).each do |batch| %>
-          <tr>
-            <td>· <%= batch.data_table.table_name %></td>
-            <td><%= batch.status %></td>
-            <td><%= sync_duration(batch) %></td>
-            <td></td>
-            <td><%= batch.records_read %></td>
-            <td><%= batch.records_written %></td>
-            <td><%= batch.records_rejected %></td>
-            <td>
-              <% if batch.error_details.present? %>
-                <span style="color:red"><%= safe_batch_errors(batch) %></span>
-              <% end %>
-            </td>
-          </tr>
-        <% end %>
       <% end %>
-    </tbody>
-  </table>
+    <% end %>
+  <% end %>
 <% else %>
-  <p>No syncs yet.</p>
+  <%= render "shared/ui/empty_state", title: "No syncs yet",
+             description: "Trigger a sync to load this source's selected tables." %>
 <% end %>
-
-<p><%= link_to "Back to source", data_source_path(@data_source) %></p>
+<% end %>

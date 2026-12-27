@@ -5,44 +5,52 @@
     Q-01 engine metadata on save. Every builder button is a plain form
     round trip that also works without JavaScript; the Stimulus controller
     (report_builder_controller.js) replaces the round trips with client-side
-    swaps and a live preview through the Q-06 endpoint. %>
-<%= form_with model: report, data: { controller: "report-builder" } do |form| %>
+    swaps and a live preview through the Q-06 endpoint. Markup styled with
+    the shared UI vocabulary; structure, ids, names and round-trip buttons
+    are unchanged. %>
+<%= form_with model: report, data: { controller: "report-builder" }, class: "flex flex-col gap-5" do |form| %>
   <%= form.hidden_field :builder_form, value: "1" %>
   <% if report.errors.any? %>
-    <ul>
-      <% report.errors.full_messages.each do |message| %>
-        <li><%= message %></li>
-      <% end %>
-    </ul>
+    <div class="rounded-lg border border-danger bg-danger-soft px-4 py-3 text-sm text-danger">
+      <ul class="list-disc pl-4">
+        <% report.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
   <% end %>
 
-  <div>
-    <%= form.label :name %>
-    <%= form.text_field :name, required: true, autofocus: true %>
+  <div class="grid gap-4 sm:grid-cols-2">
+    <%= ui_form_field form, :name do %>
+      <%= ui_input form, :name, required: true, autofocus: true %>
+    <% end %>
+    <%= ui_form_field form, :description do %>
+      <%= ui_input form, :description, as: :text_area %>
+    <% end %>
   </div>
-  <div>
-    <%= form.label :description %>
-    <%= form.text_area :description %>
-  </div>
-  <div>
-    <%= form.label :dataset_id, "Dataset" %>
-    <%= form.collection_select :dataset_id, @datasets, :id, :name,
-                               { prompt: "Select a dataset" },
-                               data: { report_builder_target: "datasetSelect",
-                                       action: "change->report-builder#datasetChanged" } %>
-    <%= form.button "Show fields", name: "builder_op", value: "apply_dataset",
-                    formnovalidate: true, data: { action: "report-builder#applyDataset" } %>
+
+  <div class="grid gap-4 sm:grid-cols-2">
+    <%= ui_form_field form, :dataset_id, label: "Dataset" do %>
+      <%= form.collection_select :dataset_id, @datasets, :id, :name,
+                                 { prompt: "Select a dataset" },
+                                 data: { report_builder_target: "datasetSelect",
+                                         action: "change->report-builder#datasetChanged" },
+                                 class: UiHelper::INPUT_CLASSES %>
+      <%= form.button "Show fields", name: "builder_op", value: "apply_dataset",
+                      formnovalidate: true, data: { action: "report-builder#applyDataset" },
+                      class: "mt-1 inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
+    <% end %>
+    <%= ui_form_field form, :visualization_type, label: "Visualization" do %>
+      <%= form.select :visualization_type, Report::VISUALIZATION_TYPES,
+                      { selected: report.visualization_type },
+                      data: { report_builder_target: "visualizationSelect",
+                              action: "change->report-builder#visualizationChanged" },
+                      class: UiHelper::INPUT_CLASSES %>
+    <% end %>
   </div>
   <% if @datasets.empty? %>
-    <p class="builder-no-datasets">No datasets available yet. Create a dataset first.</p>
+    <p class="text-sm text-content-muted">No datasets available yet. Create a dataset first.</p>
   <% end %>
-  <div>
-    <%= form.label :visualization_type, "Visualization" %>
-    <%= form.select :visualization_type, Report::VISUALIZATION_TYPES,
-                    selected: report.visualization_type,
-                    data: { report_builder_target: "visualizationSelect",
-                            action: "change->report-builder#visualizationChanged" } %>
-  </div>
 
   <%# R-04 — the visualization options the picker collects (§12.1 step 7:
       title; legend; axis titles for the cartesian types). Only the rows the
@@ -52,150 +60,158 @@
       not apply when the type changes client-side. %>
   <% options = report.visualization_options %>
   <% allowed_options = Report::VISUALIZATION_OPTIONS.fetch(report.visualization_type, %w[title]) %>
-  <fieldset>
-    <legend>Visualization options</legend>
-    <div>
-      <%= label_tag "report_visualization_options_title", "Title" %>
+  <fieldset class="flex flex-col gap-3 rounded-lg border border-surface-border p-4">
+    <legend class="px-1 text-sm font-semibold text-content">Visualization options</legend>
+    <div class="flex flex-col gap-1">
+      <%= label_tag "report_visualization_options_title", "Title", class: "text-sm font-medium text-content" %>
       <%= text_field_tag "report[visualization_options][title]", options["title"],
-                         id: "report_visualization_options_title" %>
+                         id: "report_visualization_options_title", class: UiHelper::INPUT_CLASSES %>
     </div>
     <% if "legend".in?(allowed_options) %>
-      <div data-option-types="bar line area pie donut">
-        <%= label_tag "report_visualization_options_legend", "Show legend" %>
+      <div data-option-types="bar line area pie donut" class="flex items-center gap-2">
         <%= hidden_field_tag "report[visualization_options][legend]", "0", id: nil %>
         <%= check_box_tag "report[visualization_options][legend]", "1",
                           options["legend"] != false,
-                          id: "report_visualization_options_legend" %>
+                          id: "report_visualization_options_legend", class: "accent-brand" %>
+        <%= label_tag "report_visualization_options_legend", "Show legend", class: "text-sm text-content" %>
       </div>
     <% end %>
     <% if "x_axis_title".in?(allowed_options) %>
-      <div data-option-types="bar line area">
-        <%= label_tag "report_visualization_options_x_axis_title", "X axis title" %>
-        <%= text_field_tag "report[visualization_options][x_axis_title]", options["x_axis_title"],
-                           id: "report_visualization_options_x_axis_title" %>
-      </div>
-      <div data-option-types="bar line area">
-        <%= label_tag "report_visualization_options_y_axis_title", "Y axis title" %>
-        <%= text_field_tag "report[visualization_options][y_axis_title]", options["y_axis_title"],
-                           id: "report_visualization_options_y_axis_title" %>
+      <div data-option-types="bar line area" class="grid gap-3 sm:grid-cols-2">
+        <div class="flex flex-col gap-1">
+          <%= label_tag "report_visualization_options_x_axis_title", "X axis title", class: "text-sm font-medium text-content" %>
+          <%= text_field_tag "report[visualization_options][x_axis_title]", options["x_axis_title"],
+                             id: "report_visualization_options_x_axis_title", class: UiHelper::INPUT_CLASSES %>
+        </div>
+        <div class="flex flex-col gap-1">
+          <%= label_tag "report_visualization_options_y_axis_title", "Y axis title", class: "text-sm font-medium text-content" %>
+          <%= text_field_tag "report[visualization_options][y_axis_title]", options["y_axis_title"],
+                             id: "report_visualization_options_y_axis_title", class: UiHelper::INPUT_CLASSES %>
+        </div>
       </div>
     <% end %>
   </fieldset>
 
   <%# Field metadata for the Stimulus controller: per-dataset dimensions and
       active metrics plus the §11.3 operator allowlist, single-sourced
-      server-side. Metadata only — no query results, no secrets. %>
+      server-side. Metadata only — no query results, no secrets. The JSON is
+      rendered raw (html_safe): inside a <script> island entities are not
+      decoded, so escaped output would break JSON.parse. to_json escapes
+      HTML-dangerous characters (escape_html_entities_in_json), keeping the
+      island safe. %>
   <%= tag.script(type: "application/json", data: { report_builder_target: "fieldMetadata" }) do
-        builder_metadata.to_json
+        builder_metadata.to_json.html_safe
       end %>
 
-  <% picker_dataset = @datasets.find { |dataset| dataset.id.to_s == @builder_state[:dataset_id].to_s } %>
-  <fieldset data-report-builder-target="fieldPicker">
-    <legend>Fields</legend>
+  <fieldset data-report-builder-target="fieldPicker"
+            class="flex flex-col gap-3 rounded-lg border border-surface-border p-4">
+    <legend class="px-1 text-sm font-semibold text-content">Fields</legend>
+    <% picker_dataset = @datasets.find { |dataset| dataset.id.to_s == @builder_state[:dataset_id].to_s } %>
     <% if picker_dataset.nil? %>
-      <p class="builder-empty-fields">Select a dataset to pick its dimensions and metrics.</p>
+      <p class="text-sm text-content-muted">Select a dataset to pick its dimensions and metrics.</p>
     <% else %>
-      <div class="builder-dimensions">
-        <h3>Dimensions</h3>
-        <% picker_dataset.dimensions.order(:name).each do |dimension| %>
-          <div>
-            <%= check_box_tag "report[builder_dimensions][]", dimension.name,
-                              @builder_state[:dimensions].include?(dimension.name),
-                              id: "builder_dimension_#{dimension.id}" %>
-            <%= label_tag "builder_dimension_#{dimension.id}", dimension.name %>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <h3 class="mb-2 text-sm font-semibold text-content">Dimensions</h3>
+          <div class="flex flex-col gap-1">
+            <% picker_dataset.dimensions.order(:name).each do |dimension| %>
+              <label class="flex items-center gap-2 text-sm text-content">
+                <%= check_box_tag "report[builder_dimensions][]", dimension.name,
+                                  @builder_state[:dimensions].include?(dimension.name),
+                                  id: "builder_dimension_#{dimension.id}", class: "accent-brand" %>
+                <%= dimension.name %>
+              </label>
+            <% end %>
           </div>
-        <% end %>
-      </div>
-      <div class="builder-metrics">
-        <h3>Metrics</h3>
-        <% picker_dataset.metrics.active.order(:name).each do |metric| %>
-          <div>
-            <%= check_box_tag "report[builder_metrics][]", metric.name,
-                              @builder_state[:metrics].include?(metric.name),
-                              id: "builder_metric_#{metric.id}" %>
-            <%= label_tag "builder_metric_#{metric.id}", metric.name %>
+        </div>
+        <div>
+          <h3 class="mb-2 text-sm font-semibold text-content">Metrics</h3>
+          <div class="flex flex-col gap-1">
+            <% picker_dataset.metrics.active.order(:name).each do |metric| %>
+              <label class="flex items-center gap-2 text-sm text-content">
+                <%= check_box_tag "report[builder_metrics][]", metric.name,
+                                  @builder_state[:metrics].include?(metric.name),
+                                  id: "builder_metric_#{metric.id}", class: "accent-brand" %>
+                <%= metric.name %>
+              </label>
+            <% end %>
           </div>
-        <% end %>
+        </div>
       </div>
     <% end %>
   </fieldset>
 
-  <fieldset>
-    <legend>Filters</legend>
+  <fieldset class="flex flex-col gap-3 rounded-lg border border-surface-border p-4">
+    <legend class="px-1 text-sm font-semibold text-content">Filters</legend>
     <div data-report-builder-target="filterRows"
-         data-filter-count="<%= @builder_state[:filters].size %>">
+         data-filter-count="<%= @builder_state[:filters].size %>"
+         class="flex flex-col gap-2">
       <% @builder_state[:filters].each_with_index do |filter, index| %>
         <%= render "builder_filter_row", filter: filter, index: index, dataset: picker_dataset %>
       <% end %>
     </div>
     <%= form.button "Add filter", name: "builder_op", value: "add_filter",
-                    formnovalidate: true, data: { action: "report-builder#addFilter" } %>
+                    formnovalidate: true, data: { action: "report-builder#addFilter" },
+                    class: "self-start inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
   </fieldset>
 
-  <fieldset>
-    <legend>Sort</legend>
+  <fieldset class="flex flex-col gap-3 rounded-lg border border-surface-border p-4">
+    <legend class="px-1 text-sm font-semibold text-content">Sort</legend>
     <div data-report-builder-target="sortRows"
-         data-sort-count="<%= @builder_state[:sorts].size %>">
+         data-sort-count="<%= @builder_state[:sorts].size %>"
+         class="flex flex-col gap-2">
       <% @builder_state[:sorts].each_with_index do |sort, index| %>
         <%= render "builder_sort_row", sort: sort, index: index, dataset: picker_dataset %>
       <% end %>
     </div>
     <%= form.button "Add sort", name: "builder_op", value: "add_sort",
-                    formnovalidate: true, data: { action: "report-builder#addSort" } %>
+                    formnovalidate: true, data: { action: "report-builder#addSort" },
+                    class: "self-start inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
   </fieldset>
 
-  <div>
-    <%= label_tag "report_builder_limit", "Row limit" %>
+  <div class="flex flex-col gap-1">
+    <%= label_tag "report_builder_limit", "Row limit", class: "text-sm font-medium text-content" %>
     <%= number_field_tag "report[builder_limit]", @builder_state[:limit], min: 1,
-                         id: "report_builder_limit" %>
+                         id: "report_builder_limit", class: "#{UiHelper::INPUT_CLASSES} max-w-32" %>
   </div>
 
   <section id="builder-preview" data-report-builder-target="previewPanel">
-    <h2>Preview</h2>
+    <h2 class="mb-2 text-sm font-semibold text-content">Preview</h2>
     <% if @preview_errors %>
-      <ul class="builder-preview-errors">
+      <ul class="list-disc pl-4 text-sm text-danger">
         <% @preview_errors.each do |message| %>
           <li><%= message %></li>
         <% end %>
       </ul>
     <% elsif @preview_error %>
-      <p class="builder-preview-error"><%= @preview_error %></p>
+      <p class="text-sm text-danger"><%= @preview_error %></p>
     <% elsif @preview_result %>
-      <p>
+      <p class="mb-2 text-sm text-content-secondary">
         <%= @preview_result.row_count %> rows
         (<%= @preview_result.duration_ms %> ms<%= ", truncated" if @preview_result.truncated %>)
       </p>
       <% if @preview_result.rows.empty? %>
-        <p class="empty-results">The query returned no rows.</p>
+        <p class="text-sm text-content-muted">The query returned no rows.</p>
       <% else %>
-        <table class="report-results">
-          <thead>
-            <tr>
-              <% @preview_result.columns.each do |column| %>
-                <th><%= column["name"] %></th>
+        <%= render "shared/ui/table", columns: @preview_result.columns.map { |c| c["name"] } do %>
+          <% @preview_result.rows.each do |row| %>
+            <tr class="hover:bg-surface-muted">
+              <% row.each do |value| %>
+                <td class="px-4 py-2 text-content"><%= value %></td>
               <% end %>
             </tr>
-          </thead>
-          <tbody>
-            <% @preview_result.rows.each do |row| %>
-              <tr>
-                <% row.each do |value| %>
-                  <td><%= value %></td>
-                <% end %>
-              </tr>
-            <% end %>
-          </tbody>
-        </table>
+          <% end %>
+        <% end %>
       <% end %>
     <% else %>
-      <p class="not-previewed">Run a preview to see the results of the current definition.</p>
+      <p class="text-sm text-content-muted">Run a preview to see the results of the current definition.</p>
     <% end %>
   </section>
 
-  <%= form.button "Preview", name: "builder_op", value: "preview",
-                  formnovalidate: true, data: { action: "report-builder#preview" } %>
-
-  <div>
-    <%= form.submit %>
+  <div class="flex flex-wrap gap-2">
+    <%= form.button "Preview", name: "builder_op", value: "preview",
+                    formnovalidate: true, data: { action: "report-builder#preview" },
+                    class: "inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
+    <%= form.submit class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
   </div>
 <% end %>

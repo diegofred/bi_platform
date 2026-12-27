@@ -1,0 +1,36 @@
+<%# Dataset section: preview (S-05). Rendered inside the dataset-preview
+    Turbo Frame; the button_to round trip stays frame-scoped. %>
+<section id="preview">
+<%= render "shared/ui/card", title: "Preview" do %>
+  <% if policy(@dataset).preview? %>
+    <%= button_to "Preview rows", preview_dataset_path(@dataset),
+                  form_class: "inline mb-3",
+                  class: "inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
+  <% end %>
+
+  <% if @preview_error %>
+    <p class="text-sm text-danger"><%= @preview_error %></p>
+  <% end %>
+
+  <% if @preview %>
+    <p class="mb-3 text-sm text-content-secondary">
+      Sample rows (up to <%= @preview[:limit] %>) from the materialized table.
+      Dataset status: <%= ui_status_badge(@dataset.status) %>.
+    </p>
+    <% if @preview[:rows].empty? %>
+      <p class="text-sm text-content-muted">The materialized table has no rows.</p>
+    <% else %>
+      <%= render "shared/ui/table", columns: @preview[:columns] do %>
+        <% @preview[:rows].each do |row| %>
+          <tr class="hover:bg-surface-muted">
+            <% @preview[:columns].each do |column| %>
+              <td class="px-4 py-2 text-content"><%= row[column] %></td>
+            <% end %>
+          </tr>
+        <% end %>
+      <% end %>
+    <% end %>
+  <% end %>
+<% end %>
+
+</section>

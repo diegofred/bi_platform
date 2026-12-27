@@ -11,7 +11,7 @@ class MetricsController < ApplicationController
     @metrics = policy_scope(Metric.where(dataset: dataset).order(:name))
 
     respond_to do |format|
-      format.html { redirect_to dataset_path(dataset, anchor: "metrics") }
+      format.html { redirect_to dataset_path(dataset, section: "metrics", anchor: "metrics") }
       format.json { render json: @metrics }
     end
   end
@@ -23,12 +23,12 @@ class MetricsController < ApplicationController
     if @metric.save
       record_audit("metric.created", @metric, name: @metric.name, aggregation: @metric.aggregation, dataset_id: dataset.id)
       respond_to do |format|
-        format.html { redirect_to dataset_path(dataset, anchor: "metrics"), notice: "Metric added." }
+        format.html { redirect_to dataset_path(dataset, section: "metrics", anchor: "metrics"), notice: "Metric added." }
         format.json { render json: @metric, status: :created }
       end
     else
       respond_to do |format|
-        format.html { redirect_to dataset_path(dataset, anchor: "metrics"), alert: @metric.errors.full_messages.to_sentence }
+        format.html { redirect_to dataset_path(dataset, section: "metrics", anchor: "metrics"), alert: @metric.errors.full_messages.to_sentence }
         format.json { render json: { errors: @metric.errors.full_messages }, status: :unprocessable_entity }
       end
     end
@@ -40,12 +40,12 @@ class MetricsController < ApplicationController
     if metric.update(metric_params)
       record_audit("metric.updated", metric, name: metric.name, aggregation: metric.aggregation, dataset_id: dataset.id)
       respond_to do |format|
-        format.html { redirect_to dataset_path(dataset, anchor: "metrics"), notice: "Metric updated." }
+        format.html { redirect_to dataset_path(dataset, section: "metrics", anchor: "metrics"), notice: "Metric updated." }
         format.json { render json: metric }
       end
     else
       respond_to do |format|
-        format.html { redirect_to dataset_path(dataset, anchor: "metrics"), alert: metric.errors.full_messages.to_sentence }
+        format.html { redirect_to dataset_path(dataset, section: "metrics", anchor: "metrics"), alert: metric.errors.full_messages.to_sentence }
         format.json { render json: { errors: metric.errors.full_messages }, status: :unprocessable_entity }
       end
     end
@@ -55,7 +55,7 @@ class MetricsController < ApplicationController
     authorize metric
     metric.destroy!
     record_audit("metric.deleted", metric, name: metric.name, dataset_id: dataset.id)
-    redirect_to dataset_path(dataset, anchor: "metrics"), notice: "Metric removed."
+    redirect_to dataset_path(dataset, section: "metrics", anchor: "metrics"), notice: "Metric removed."
   end
 
   private

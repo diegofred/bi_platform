@@ -45,7 +45,9 @@ RSpec.describe "Sync operations", type: :system do
 
     expect(page).to have_content("Sync started for \"Sales DB\"")
     expect(page).to have_content("Sync history — Sales DB")
-    expect(page).to have_content("succeeded")
+    # application-ui-experience: statuses render as humanized badge text
+    expect(page).to have_content("Succeeded")
+    expect(page).to have_css("span", text: "Succeeded")
     expect(page).to have_content("connector_items")
     expect(page).to have_content("26")
   end

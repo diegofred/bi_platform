@@ -22,7 +22,8 @@ RSpec.describe "Sync jobs", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Sales DB")
-      expect(response.body).to include("running")
+      # application-ui-experience: statuses render as humanized badge text
+      expect(response.body).to include("Running")
       expect(response.body).to include("25")
       expect(SyncJob.where(data_source: source)).to contain_exactly(job)
     end

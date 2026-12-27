@@ -1,0 +1,21 @@
+<%# Transient feedback (application-ui-experience): one toast per flash
+    message, readable as text with a dismiss control; the kind sets the tone
+    and the live-region role, never the meaning alone. The icon-only dismiss
+    button keeps its accessible name (sr-only text) and gains a
+    supplementary tooltip. %>
+<div role="<%= kind == "alert" ? "alert" : "status" %>"
+     data-controller="toast"
+     class="pointer-events-auto flex items-start gap-3 rounded-lg border px-4 py-3 shadow-sm
+            <%= kind == "alert" ? "border-danger bg-danger-soft text-danger" : "border-success bg-success-soft text-success" %>">
+  <p class="text-sm"><%= message %></p>
+  <% tip_id = "tip-dismiss-#{SecureRandom.hex(4)}" %>
+  <button type="button" data-action="toast#dismiss" popovertarget="<%= tip_id %>"
+          aria-describedby="<%= tip_id %>"
+          class="ml-auto -mr-1 rounded-md p-1 opacity-70 hover:opacity-100">
+    <span class="sr-only">Dismiss notification</span>
+    <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M6 18L18 6" />
+    </svg>
+  </button>
+  <%= render "shared/ui/tooltip", id: tip_id, text: "Dismiss notification" %>
+</div>

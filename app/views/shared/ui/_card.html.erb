@@ -1,0 +1,9 @@
+<%# Shared UI vocabulary (application-ui-experience): content card. %>
+<div class="rounded-xl border border-surface-border bg-surface shadow-sm <%= local_assigns[:class] %>">
+  <% if local_assigns[:title] %>
+    <div class="border-b border-surface-border px-4 py-3">
+      <h2 class="text-sm font-semibold text-content"><%= title %></h2>
+    </div>
+  <% end %>
+  <div class="p-4"><%= yield %></div>
+</div>

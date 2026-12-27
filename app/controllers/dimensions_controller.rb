@@ -11,7 +11,7 @@ class DimensionsController < ApplicationController
     @dimensions = policy_scope(Dimension.where(dataset: dataset).order(:position, :name))
 
     respond_to do |format|
-      format.html { redirect_to dataset_path(dataset, anchor: "dimensions") }
+      format.html { redirect_to dataset_path(dataset, section: "dimensions", anchor: "dimensions") }
       format.json { render json: @dimensions }
     end
   end
@@ -22,12 +22,12 @@ class DimensionsController < ApplicationController
 
     if @dimension.save
       respond_to do |format|
-        format.html { redirect_to dataset_path(dataset, anchor: "dimensions"), notice: "Dimension added." }
+        format.html { redirect_to dataset_path(dataset, section: "dimensions", anchor: "dimensions"), notice: "Dimension added." }
         format.json { render json: @dimension, status: :created }
       end
     else
       respond_to do |format|
-        format.html { redirect_to dataset_path(dataset, anchor: "dimensions"), alert: @dimension.errors.full_messages.to_sentence }
+        format.html { redirect_to dataset_path(dataset, section: "dimensions", anchor: "dimensions"), alert: @dimension.errors.full_messages.to_sentence }
         format.json { render json: { errors: @dimension.errors.full_messages }, status: :unprocessable_entity }
       end
     end
@@ -38,12 +38,12 @@ class DimensionsController < ApplicationController
 
     if dimension.update(dimension_params)
       respond_to do |format|
-        format.html { redirect_to dataset_path(dataset, anchor: "dimensions"), notice: "Dimension updated." }
+        format.html { redirect_to dataset_path(dataset, section: "dimensions", anchor: "dimensions"), notice: "Dimension updated." }
         format.json { render json: dimension }
       end
     else
       respond_to do |format|
-        format.html { redirect_to dataset_path(dataset, anchor: "dimensions"), alert: dimension.errors.full_messages.to_sentence }
+        format.html { redirect_to dataset_path(dataset, section: "dimensions", anchor: "dimensions"), alert: dimension.errors.full_messages.to_sentence }
         format.json { render json: { errors: dimension.errors.full_messages }, status: :unprocessable_entity }
       end
     end
@@ -52,7 +52,7 @@ class DimensionsController < ApplicationController
   def destroy
     authorize dimension
     dimension.destroy!
-    redirect_to dataset_path(dataset, anchor: "dimensions"), notice: "Dimension removed."
+    redirect_to dataset_path(dataset, section: "dimensions", anchor: "dimensions"), notice: "Dimension removed."
   end
 
   private

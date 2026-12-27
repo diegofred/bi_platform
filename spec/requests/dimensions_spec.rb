@@ -31,7 +31,7 @@ RSpec.describe "Dimensions", type: :request do
       expect { post dataset_dimensions_path(dataset), params: valid_params }
         .to change { dataset.dimensions.count }.by(1)
 
-      expect(response).to redirect_to(dataset_path(dataset, anchor: "dimensions"))
+      expect(response).to redirect_to(dataset_path(dataset, section: "dimensions", anchor: "dimensions"))
     end
 
     it "ignores a forged organization_id (tenant comes from Current, plan §6.3)" do

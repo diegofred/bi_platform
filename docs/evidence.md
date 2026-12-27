@@ -4992,3 +4992,132 @@ policies or contracts touched).
   change (or the owner should confirm/revert them).
 - Next: SD-04 (chart evidence A) — requires the local web + Sidekiq running
   (README steps 7–8) and the Playwright MCP available in the session.
+
+## redesign-application-ux — application-ui-experience (2026-12-27)
+
+**What was implemented:** the presentation layer was rebuilt on a proper
+foundation (OpenSpec change `openspec/changes/redesign-application-ux/`):
+Tailwind v4 via `tailwindcss-rails` (standalone CLI, no Node; tokens in
+`app/assets/tailwind/application.css` with `@theme static`, light content +
+dark shell, focus-ring and reduced-motion tokens); a persistent application
+shell (dark sidebar with grouped, policy-gated navigation and
+active-section highlighting via `NavigationHelper`, mobile top bar + drawer
+(`navigation_controller`), skip link, account block with sign-out) plus a
+centered auth layout for public entry pages; a shared component vocabulary
+(`app/views/shared/ui/` partials + `UiHelper`: badges with a centralized
+status-tone map, buttons, inputs, form fields with inline errors, table
+shell, cards, empty states, toasts); flash feedback as dismissible toasts in
+an `aria-live` region (the 16 copy-pasted inline flash divs removed);
+dataset detail sections (dimensions/metrics/relationships/preview/
+validation) as Turbo Frames with `?section=` deep links, lazy skeletons and
+a retry-on-error panel (`frame_error_controller`); sync history as an
+auto-refreshing Turbo Frame that polls only while an operation is
+in-progress (`auto_refresh_controller`); report and dashboard surfaces
+migrated to the shared vocabulary with the query definition as a structured
+panel (raw JSON `<pre>` removed) and the chart layer styled in one place
+(`.report-results`, `.kpi`, `.chart-title` classes cover both the
+server-rendered fallback and `chart_controller`'s DOM — controller logic and
+the `ChartDataBuilder` contract untouched); member management Turbo Stream
+responses (append/replace/remove row + toast, `data-turbo-stream` opt-in,
+HTML redirect path preserved); destructive actions confirm through a styled
+native `<dialog>` (`Turbo.setConfirmMethod` + `data-turbo-confirm` on every
+Delete/Remove control); the data source configuration opens in an
+accessible side panel (native `<dialog>`, `side_panel_controller`);
+icon-only controls carry Popover-API tooltips (`aria-describedby`, meaning
+never tooltip-only); the unused `hello_controller.js` stub deleted.
+
+**Changed files:** `Gemfile`/`Gemfile.lock` (+`tailwindcss-rails 4.7.1`),
+`app/assets/tailwind/application.css` (new; the installer's entry-point
+path — the design's `application.tailwind.css` name was adapted to it),
+`app/assets/builds/` (compiled, gitignored), `app/views/layouts/*`
+(application shell, auth, sidebar, mobile nav, nav links, toasts, confirm
+dialog), `app/views/shared/ui/*` (badge via helper, card, empty state,
+page header, table, toast, tooltip), `app/helpers/{navigation,ui}_helper.rb`,
+`app/javascript/controllers/*` (navigation, toast, frame_error,
+auto_refresh, side_panel new; application.js confirm method; hello stub
+deleted), `app/views/**` (all migrated screens), `app/controllers/`
+(datasets show/preview/validate section param + frame responses;
+memberships stream responses; dimensions/metrics/dataset_relationships
+redirects carry `section=`), `spec/system/*` (application_shell,
+flash_toasts, data_sources_ui, dataset_sections, sync_status_surface,
+reports_ui, dashboards_ui, inline_form_validation, tooltips new; existing
+specs updated where the DOM contract changed — selectors and text casing
+only, no behavior expectation weakened), `spec/requests/`
+(dataset_section_frames, membership_streams new), `README.md` (Tailwind
+build step), this file.
+
+**Deviations and reasons:**
+- The design's `application.tailwind.css` entry-point name became the
+  installer's `app/assets/tailwind/application.css` (gem convention wins).
+- The design's sidebar grouping mentioned "Data tables" and "Syncs" as
+  top-level entries; both are nested under a data source (no global index
+  routes), so the sidebar links the global indexes only (Data sources,
+  Datasets, Reports, Dashboards, Members).
+- Turbo Stream responses were implemented for the member-management
+  surface (the spec's named scenario); all other management forms use
+  Turbo Drive full-page swaps + toasts (same observable UX: no browser
+  reload, inline errors, transient confirmation). Extending streams to
+  every form is a possible follow-up.
+- The dataset-modeling and MVP-acceptance specs now navigate to a section
+  (click "Metrics"/"Validation"/"Preview") before working in it — the
+  sections are lazy Turbo Frames; the assertions themselves are unchanged.
+- Redirect expectations in the dimensions/metrics/relationships request
+  specs gained the `section=` param (the controllers return to the section
+  being edited).
+
+**Validation commands and results:**
+- `bundle exec rspec` — 1457 examples, 28 failures; all 28 are
+  `Mysql2::Error::ConnectionError` environmental failures (no local MySQL
+  service; D-04 suite), identical to the pre-change baseline. 0 new
+  failures.
+- `bundle exec rspec spec/system` — 85 examples, 0 failures (was 61 before
+  this change; 24 new system examples).
+- `bundle exec rubocop` — 9 offenses, all pre-existing in
+  `spec/requests/security_spec.rb` (untouched by this change).
+- `bin/rails tailwindcss:build` — succeeds; compiled CSS contains the
+  `@theme static` tokens (verified per token).
+- Asset resolution: `rails runner` finds `tailwind.css` in the Propshaft
+  load path.
+
+**Manual-check steps (for the evidence-evaluator run / owner):**
+- Sign in as owner@bi.local: sidebar groups and active-section highlight;
+  mobile width (390px) shows the top bar; the drawer opens/closes
+  (Escape works).
+- Dataset page: sections switch in place; deep link `?section=metrics`
+  renders Metrics inline; failed frame shows retry.
+- Sync history with a running sync: updates in place; terminal pages do
+  not poll.
+- Delete controls: styled confirm dialog states the consequence; Escape
+  cancels.
+- Toasts: appear bottom-right in the live region, dismissible; reduced
+  motion honored (global media query).
+- No-JS: every page renders server-side; only the mobile drawer toggle
+  and the in-place status refresh depend on JS.
+
+**Open items / follow-ups:**
+- **Concurrent session:** an SD-03 session ran in parallel and left the
+  `db/seeds.rb` demo-dataset seed (its own evidence entry above) uncommitted
+  in the working tree. It is NOT part of this change and was not staged or
+  committed with it; the owner should land it separately.
+- Pre-existing: 28 environmental MySQL failures (local MySQL service
+  down), 9 rubocop offenses in `spec/requests/security_spec.rb`, 1 brakeman
+  warning on I-03's staging DDL.
+- Possible follow-ups: Turbo Streams for the remaining management forms;
+  dark content theme (tokens already semantic).
+
+**Evidence-evaluator run (post-implementation, same day):** Playwright
+domain-expert validation under Owner, Viewer and cross-organization
+identities at 1280px; report and screenshots in
+`openspec/evidence/redesign-application-ux/` (verdict: PASS WITH NOTES).
+Four code findings were fixed and re-verified during the run:
+`frame_error_controller` guarded its `turbo:frame-load` handler (console
+error on every dataset page); `section_nav_controller` added so the dataset
+section tabs keep the active highlight and scroll the activated section
+into view on in-place switches; the report builder's field-metadata
+`<script>` island now renders raw JSON (pre-existing defect at HEAD —
+escaped entities broke `JSON.parse`, silently disabling the builder's
+live-preview enhancement); `Turbo.config.forms.confirm` replaces the
+deprecated `Turbo.setConfirmMethod`; `public/favicon.ico` added (console
+404). Remaining open items are pre-existing data/seed questions for the
+owner (CSV `file_token` stored in configuration rather than credentials;
+the seeded `owner@bi.local` membership role is `admin`, not `owner`).
