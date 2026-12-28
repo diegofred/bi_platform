@@ -55,6 +55,40 @@ RSpec.describe "Data sources UI", type: :system do
     expect(page).to have_link("Browse tables and select for ingestion")
   end
 
+  it "presents the table-selection screen in the shared vocabulary" do
+    source = create(:data_source, organization:, name: "Sales DB",
+                                  adapter_type: "postgresql", status: "active")
+    create(:data_table, organization:, data_source: source, table_name: "connector_items",
+                        columns_metadata: [ { "name" => "id", "type" => "integer" },
+                                            { "name" => "name", "type" => "text" } ],
+                        selected_for_ingestion: true)
+
+    visit data_source_data_tables_path(source)
+
+    expect(page).to have_css("h1", text: "Tables — Sales DB")
+    within("table") do
+      expect(page).to have_css("td.font-mono", text: "connector_items")
+      # The selection state is a badge (text + tone), never a bare yes/no.
+      expect(page).to have_css("span", text: "Selected")
+      expect(page).not_to have_content(/\byes\b/)
+      # Column detail is a count trigger plus its supplementary popover.
+      expect(page).to have_button("2 columns")
+      trigger = page.find("button[popovertarget]")
+      tooltip = page.find("##{trigger['aria-describedby']}")
+      expect(tooltip).to have_text("id (integer)")
+    end
+  end
+
+  it "presents the table-selection empty state with the next action" do
+    source = create(:data_source, organization:, name: "Sales DB",
+                                  adapter_type: "postgresql", status: "active")
+
+    visit data_source_data_tables_path(source)
+
+    expect(page).to have_text("No tables discovered yet")
+    expect(page).to have_link("Run discovery from the source page")
+  end
+
   it "opens supplementary detail in an accessible side panel" do
     source = create(:data_source, organization:, name: "Sales DB",
                                   adapter_type: "postgresql", status: "active")

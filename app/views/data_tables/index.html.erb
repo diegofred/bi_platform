@@ -1,64 +1,84 @@
+<%= render "shared/ui/page_header", title: "Tables — #{@data_source.name}",
+           description: "Adapter: #{@data_source.adapter_type.humanize} · Last discovery: #{@data_source.last_discovery_at}",
+           actions: [link_to("Back to data sources", data_sources_path,
+                             class: "text-sm text-content-secondary hover:text-content")] %>
 
-<h1>Tables — <%= @data_source.name %></h1>
-<p>Adapter: <%= @data_source.adapter_type %> · Last discovery: <%= @data_source.last_discovery_at %></p>
 <% if @data_source.last_discovery_error.present? %>
-  <p style="color:red"><%= @data_source.last_discovery_error %></p>
+  <div class="mb-4 rounded-lg border border-danger bg-danger-soft px-4 py-3 text-sm text-danger">
+    <%= @data_source.last_discovery_error %>
+  </div>
 <% end %>
 
 <% if @data_tables.any? %>
-  <table>
-    <thead>
-      <tr>
-        <th>Table</th>
-        <th>Display name</th>
-        <th>Columns</th>
-        <th>Selected for ingestion</th>
-        <th>Sync</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-      <% @data_tables.each do |table| %>
-        <tr>
-          <td><%= table.table_name %></td>
-          <td>
-            <% if policy(table).update? %>
-              <%= form_with model: table, url: data_source_data_table_path(@data_source, table), class: "inline" do |form| %>
-                <%= form.text_field :display_name, id: "display_name_#{table.id}", aria_label: "Display name" %>
-                <%= form.label :selected_for_ingestion, "Selected", for: "selected_#{table.id}" %>
-                <%= form.check_box :selected_for_ingestion, id: "selected_#{table.id}" %>
-                <%= form.submit "Save" %>
-                <% if table.errors.any? %>
-                  <span style="color:red"><%= table.errors.full_messages.to_sentence %></span>
-                <% end %>
+  <%= render "shared/ui/table", columns: ["Table", "Display name", "Columns", "Selected", "Sync", ""] do %>
+    <% @data_tables.each do |table| %>
+      <tr class="hover:bg-surface-muted">
+        <td class="px-4 py-3 font-mono text-content"><%= table.table_name %></td>
+        <td class="px-4 py-3">
+          <% if policy(table).update? %>
+            <%= form_with model: table, url: data_source_data_table_path(@data_source, table),
+                          class: "flex flex-wrap items-center gap-2" do |form| %>
+              <%= ui_input(form, :display_name, id: "display_name_#{table.id}",
+                                             aria_label: "Display name for #{table.table_name}") %>
+              <label class="flex items-center gap-1.5 text-sm text-content-secondary"
+                     for="selected_<%= table.id %>">
+                <%= form.check_box :selected_for_ingestion, id: "selected_#{table.id}",
+                                   class: "accent-brand" %>
+                Selected
+              </label>
+              <%= form.submit "Save",
+                              class: "rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
+              <% if table.errors.any? %>
+                <p class="w-full text-sm text-danger"><%= table.errors.full_messages.to_sentence %></p>
               <% end %>
-            <% else %>
-              <%= table.display_name %>
             <% end %>
-          </td>
-          <td>
-            <%= table.columns_metadata.map { |column| "#{column["name"]} (#{column["type"]})" }.join(", ") %>
-          </td>
-          <td><%= table.selected_for_ingestion ? "yes" : "no" %></td>
-          <td>
-            <%= table.sync_strategy.tr("_", " ") %>
+          <% else %>
+            <%= table.display_name %>
+          <% end %>
+        </td>
+        <td class="px-4 py-3">
+          <%# application-ui-experience: the full column list is supplementary
+              detail — the trigger keeps its accessible name ("N columns"),
+              the popover carries the detail, Escape/light-dismiss closes it. %>
+          <% tip_id = "tip-columns-#{table.id}" %>
+          <button type="button" popovertarget="<%= tip_id %>" aria-describedby="<%= tip_id %>"
+                  class="rounded-md p-1 text-sm text-content-secondary underline decoration-dotted hover:text-content">
+            <%= table.columns_metadata.size %> columns
+          </button>
+          <%= render "shared/ui/tooltip", id: tip_id,
+                     text: table.columns_metadata.map { |column| "#{column["name"]} (#{column["type"]})" }.join(", ") %>
+        </td>
+        <td class="px-4 py-3">
+          <% if table.selected_for_ingestion? %>
+            <%= ui_badge("Selected", kind: :info) %>
+          <% else %>
+            <%= ui_badge("Not selected") %>
+          <% end %>
+        </td>
+        <td class="px-4 py-3">
+          <div class="flex flex-wrap items-center gap-2 text-sm">
+            <span class="text-content-secondary"><%= table.sync_strategy.tr("_", " ") %></span>
             <% if policy(table).update? %>
-              · <%= link_to "Configure", edit_data_source_data_table_sync_configuration_path(@data_source, table) %>
+              <%= link_to "Configure", edit_data_source_data_table_sync_configuration_path(@data_source, table),
+                          class: "text-brand hover:underline" %>
             <% end %>
             <% if policy(@data_source).sync? %>
-              · <%= button_to "Sync", data_source_sync_path(@data_source), method: :post, params: { data_table_ids: [ table.id ] }, class: "inline" %>
+              <%= button_to "Sync", data_source_sync_path(@data_source), method: :post,
+                            params: { data_table_ids: [ table.id ] }, form_class: "inline",
+                            class: "rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
             <% end %>
-          </td>
-          <td><%= link_to "Source", data_source_path(@data_source) %></td>
-        </tr>
-      <% end %>
-    </tbody>
-  </table>
-<% else %>
-  <p>No tables discovered yet.</p>
-  <% if policy(@data_source).discover_schema? %>
-    <p>Run schema discovery from the <%= link_to "source page", data_source_path(@data_source) %>.</p>
+          </div>
+        </td>
+        <td class="px-4 py-3 text-right">
+          <%= link_to "Source", data_source_path(@data_source),
+                      class: "text-sm text-content-secondary hover:text-content" %>
+        </td>
+      </tr>
+    <% end %>
   <% end %>
+<% else %>
+  <%= render "shared/ui/empty_state", title: "No tables discovered yet",
+             description: "Run schema discovery to list the tables this source provides.",
+             action: (link_to("Run discovery from the source page", data_source_path(@data_source),
+                              class: "text-sm text-brand hover:underline") if policy(@data_source).discover_schema?) %>
 <% end %>
-
-<p><%= link_to "Back to data sources", data_sources_path %></p>
