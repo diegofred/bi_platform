@@ -1,0 +1,47 @@
+<%# R-01 — the run surface content (targeted in place by reports#run's
+    Turbo Stream response; the plain HTML render keeps the no-JS path).
+    R-03/R-04 — every MVP visualization type renders through the chart layer
+    (ChartDataBuilder option JSON + chart_controller); the plain table below
+    remains as the guard for a type the builder does not support. %>
+  <% if run_error %>
+    <p class="text-sm text-danger"><%= run_error %></p>
+  <% elsif result %>
+    <p class="mb-3 text-sm text-content-secondary">
+      <%= result.row_count %> rows
+      (<%= result.duration_ms %> ms<%= ", truncated" if result.truncated %>)
+    </p>
+    <% if Visualization::ChartDataBuilder.supported?(report.visualization_type) %>
+      <%= render "reports/visualization", report: report, result: result %>
+    <% elsif result.rows.empty? %>
+      <p class="text-sm text-content-muted">The query returned no rows.</p>
+    <% else %>
+      <%= render "shared/ui/table", columns: result.columns.map { |c| c[:name] || c["name"] } do %>
+        <% result.rows.each do |row| %>
+          <tr class="hover:bg-surface-muted">
+            <% row.each do |value| %>
+              <td class="px-4 py-2 text-content"><%= value %></td>
+            <% end %>
+          </tr>
+        <% end %>
+      <% end %>
+    <% end %>
+  <% else %>
+    <p class="text-sm text-content-muted">This report has not been run in this session yet.</p>
+  <% end %>
+
+  <% if policy(report).run? %>
+    <div class="mt-4 flex flex-wrap gap-2">
+      <%# application-ui-experience: the run updates the results surface in
+          place (Turbo Stream) and confirms with a toast; plain HTML
+          submissions keep the full-page render for the no-JS path. %>
+      <%= button_to "Run report", run_report_path(report), method: :post,
+                    form_class: "inline", data: { turbo_stream: true },
+                    class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
+      <%# R-08 — the CSV export surface: the same Analyst+ gate as run (an
+          export executes the report's query). A large result is queued by
+          the first click and the repeat click downloads the generated file. %>
+      <%= button_to "Export CSV", export_report_path(report), method: :post,
+                    form_class: "inline",
+                    class: "inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
+    </div>
+  <% end %>

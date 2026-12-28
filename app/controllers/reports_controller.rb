@@ -109,12 +109,14 @@ class ReportsController < ApplicationController
 
     respond_to do |format|
       format.html { render :show }
+      format.turbo_stream { render_run_stream(notice: "Report ran — #{result.row_count} rows in #{result.duration_ms} ms.") }
       format.json { render json: result_json(result) }
     end
   rescue QueryEngine::ExecutionError => e
     @run_error = e.message
     respond_to do |format|
       format.html { render :show, status: execution_status(e.code) }
+      format.turbo_stream { render_run_stream(alert: @run_error, status: execution_status(e.code)) }
       format.json do
         render json: { error: { code: e.code.to_s, message: e.message } },
                status: execution_status(e.code)
@@ -361,12 +363,30 @@ class ReportsController < ApplicationController
                        validation.errors.map(&:message).join("; ")
           render :show, status: :unprocessable_entity
         end
+        format.turbo_stream do
+          @run_error = "The stored query definition is no longer valid: " +
+                       validation.errors.map(&:message).join("; ")
+          render_run_stream(alert: @run_error, status: :unprocessable_entity)
+        end
         format.json do
           render json: { error: { code: "invalid_query", message: "the stored query definition is invalid",
                                   details: details } },
                  status: :unprocessable_entity
         end
       end
+    end
+
+    # application-ui-experience: the run form is marked data-turbo-stream, so
+    # the response replaces the results surface in place and confirms with a
+    # toast; plain HTML submissions keep the full-page render (no-JS path).
+    def render_run_stream(notice: nil, alert: nil, status: :ok)
+      render turbo_stream: [
+        turbo_stream.replace("report-results",
+                             partial: "reports/results",
+                             locals: { report: report, result: @result, run_error: @run_error }),
+        turbo_stream.append("toasts", partial: "shared/ui/toast",
+                                      locals: alert ? { kind: "alert", message: alert } : { kind: "notice", message: notice })
+      ], status: status
     end
 
     def execution_status(code)

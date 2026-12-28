@@ -290,6 +290,19 @@ RSpec.describe "Reports", type: :request do
       expect(response.body).to include("item 1")
     end
 
+    it "replaces the results surface in place for a Turbo Stream submission" do
+      # application-ui-experience: the run form is marked data-turbo-stream;
+      # the response must be a stream (Turbo rejects non-redirect form
+      # responses), targeting the results surface and confirming with a toast.
+      post run_report_path(analyst_report), headers: { "Accept" => "text/vnd.turbo-stream.html, text/html" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("text/vnd.turbo-stream.html")
+      expect(response.body).to include('target="report-results"')
+      expect(response.body).to include("25 rows")
+      expect(response.body).to include("Report ran")
+    end
+
     it "renders the defined empty state when the query returns no rows" do
       analyst_report.update!(
         query_definition: {
