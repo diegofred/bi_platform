@@ -39,9 +39,12 @@
                     class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover" %>
       <%# R-08 — the CSV export surface: the same Analyst+ gate as run (an
           export executes the report's query). A large result is queued by
-          the first click and the repeat click downloads the generated file. %>
+          the first click and the repeat click downloads the generated file.
+          The form must bypass Turbo: the response is a file download (or
+          the large-export redirect), which Turbo Drive's fetch cannot
+          deliver — a Turbo submission would discard it silently. %>
       <%= button_to "Export CSV", export_report_path(report), method: :post,
-                    form_class: "inline",
+                    form_class: "inline", data: { turbo: false },
                     class: "inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted" %>
     </div>
   <% end %>

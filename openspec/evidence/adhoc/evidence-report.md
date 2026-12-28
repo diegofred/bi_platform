@@ -108,6 +108,27 @@ The fix was applied and re-evaluated:
 
 **Verdict after resolution: PASS** for this screen.
 
+## Follow-up (2026-12-28): Export CSV had the same Turbo defect
+
+Validating the sibling action found the identical bug class: the Export CSV
+POST answered with `send_data` (200, `text/csv`, attachment), which Turbo
+Drive's fetch also rejects and discards — no download, console error
+`Form responses must redirect to another location`, page unchanged. Same
+blind spot: the rack_test specs have no Turbo layer.
+
+Fix: the export form is marked `data: { turbo: false }` so the browser
+submits it natively — the inline CSV downloads, and the large-export path
+(first click queues + redirects with a notice, repeat click downloads)
+keeps working since a native submission follows the redirect.
+
+Live verification: clicking Export CSV downloads
+`sales-by-region-and-category-table-2.csv` (header + 12 rows, coherent with
+the run's 12 rows), console clean. Evidence:
+`run-report-in-place__owner__1280x800__20261228-2150.png` (the run surface)
+and the downloaded file asserted in the session. Focused export/run specs
+(64 examples) and the full suite (1497 examples) stay green apart from the
+known environmental MySQL-service-down set.
+
 ## Why it happened (process note)
 
 The screen is the only content page that is neither a sidebar destination nor
