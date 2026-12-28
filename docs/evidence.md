@@ -5542,3 +5542,104 @@ file kept as evidence).
 - For the SD-10 manual: the syncs section should note that a CSV/XLSX
   source re-sync requires a fresh upload (the file is consumed by the
   pipeline), while database sources re-sync from "Sync now" directly.
+
+## SD-08 — Feature evidence: modeling surfaces, tenant context, memberships (2026-12-27)
+
+**What was implemented:** evidence-capture slice, no code changes. With the
+local web server running (PostgreSQL + Redis as local services, Sidekiq
+worker up) and the SD-03 "Sales (sample)" model seeded (dataset 4, active,
+432 rows), drove the modeling and administration surfaces with the
+Playwright MCP as `owner@bi.local` (Dev Organization) at the 1440×900
+viewport and captured six real-UI screenshots:
+
+| Surface | What the capture shows | Screenshot |
+|---|---|---|
+| Dataset show (S-05) | `/datasets/4` full page after clicking "Preview rows" (20 sample rows from the materialized table: order_id, order_date, region, category, product, units, unit_price, amount) and "Validate" ("The dataset model is valid: every dimension, metric and relationship resolves against the current schema."); Summary/Definition cards, section tabs and Versions table visible | `docs/report-charts/dataset-show.png` |
+| Dimensions (S-02) | Dimensions management card: add form (Name / Field / Data type) plus the 4 seeded dimensions Region, Category, Product, Order date with per-row Remove | `docs/report-charts/dimensions.png` |
+| Metrics (S-02) | Metrics management card: add form (Name / Field / Aggregation / Expression) plus the 3 seeded metrics Orders `COUNT(order_id)`, Revenue `SUM(amount)`, Units `SUM(units)`, all Active | `docs/report-charts/metrics.png` |
+| Relationships (S-03) | Relationships card after adding a relationship through the form: outgoing → "Sales targets (sample)", cardinality many_to_one, keys `region → region`, with Remove action | `docs/report-charts/relationships.png` |
+| Tenant context (T-02) | Two real surfaces in one image: the Overview header "Signed in as owner@bi.local · Dev Organization" (server-resolved tenant shown in the UI) and the `/tenant_context` endpoint response `{"organization_id":8}` | `docs/report-charts/tenant-context.png` |
+| Memberships (T-03) | Members index: owner@bi.local (admin) and viewer@bi.local (viewer), both Active, each with role select + Change role + Remove, and the Add member form (Email + Role) | `docs/report-charts/memberships.png` |
+
+**Changed files and responsibility:**
+- `docs/report-charts/dataset-show.png`, `dimensions.png`, `metrics.png`,
+  `relationships.png`, `tenant-context.png`, `memberships.png` — real-UI
+  screenshot evidence for the modeling and administration surfaces.
+
+**Deviations from the contract and reasons:**
+1. "The tenant context page": no HTML tenant-context page exists — T-02
+   shipped `/tenant_context` as a JSON diagnostic endpoint
+   (`TenantContextsController#show` renders JSON; the POST action performs
+   the server-validated org switch). `tenant-context.png` therefore
+   composes the two real surfaces that display tenant context: the
+   Overview header (resolved organization name) and the endpoint's JSON
+   response for the same session. No code was changed to add a page (out
+   of this item's allowed files).
+2. To make the relationships UI state observable (dataset 4 had zero
+   relationships and was the only dataset in Dev Organization), a second
+   dataset "Sales targets (sample)" (id 5) was created through the
+   New-dataset UI from the seeded "Sample Sales Targets CSV" source
+   (`sales_targets` table; materialization succeeded, status active), and
+   one relationship was added through the relationships form (related
+   dataset select, cardinality many_to_one, source key `region`, target
+   key `region`). Data-only changes in the dev database, consistent with
+   SD-04..SD-07; no production code changed. After adding the
+   relationship, re-running Validate on dataset 4 still reports the model
+   valid (`region` resolves in both schemas).
+
+**Validation commands and results:**
+- Screenshots: 6 PNGs exist and are non-trivial — dataset-show.png
+  277,567 B (1425×2501), dimensions.png 29,124 B (1089×378), metrics.png
+  30,272 B (1089×333), relationships.png 29,358 B (1089×243),
+  tenant-context.png 51,830 B (1440×925), memberships.png 35,214 B
+  (1184×900); each visually verified against the live UI.
+- `bundle exec rspec` (full suite) → exit 1: 1494 examples, 28 failures —
+  all 28 the pre-existing environmental `Mysql2::Error::ConnectionError`
+  failures (local MySQL service down; D-04 suite), identical to the
+  recorded baseline (SD-07: 1494/28). 0 new failures. PostgreSQL and Redis
+  are up (`pg_isready`, `redis-cli ping`).
+- `bundle exec rubocop` → exit 1: 9 offenses, all pre-existing in
+  `spec/requests/security_spec.rb` (untouched; recorded baseline).
+- `bundle exec brakeman` → exit 3: 1 warning, the pre-existing I-03
+  staging-DDL interpolation warning (4 ignored; recorded baseline).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- `bin/rails db:migrate` → exit 0, no pending migrations (no schema
+  changes in this item).
+- Diff review: only the six PNGs (the item's allowed files) plus the two
+  progress artifacts. No code, no gems, no interface/permission changes,
+  no migrations.
+
+**Manual-check steps (reproducible without reading the code):**
+1. Preconditions: PostgreSQL and Redis running locally; `bin/rails
+   db:seed` applied (dev user + Sales (sample)); web server on
+   `localhost:3000` and Sidekiq running (README steps 7–8).
+2. Sign in at `/session/new` as `owner@bi.local` / `dev-password-1`.
+3. Datasets → open "Sales (sample)" → on the show page click "Preview
+   rows" (a 20-row sample table from the materialized data appears) and
+   "Validate" (the green "The dataset model is valid…" message appears);
+   compare with `dataset-show.png`.
+4. On the same page use the section tabs: Dimensions shows the add form
+   and the Region/Category/Product/Order date rows (compare
+   `dimensions.png`); Metrics shows Orders/Revenue/Units with their
+   definitions (compare `metrics.png`).
+5. Relationships tab: pick related dataset "Sales targets (sample)",
+   cardinality many_to_one, source key `region`, target key `region`,
+   click "Add relationship" → the table shows the outgoing
+   `region → region` row (compare `relationships.png`).
+6. Overview: the header reads "Signed in as owner@bi.local · Dev
+   Organization"; opening `/tenant_context` in the same session returns
+   `{"organization_id":8}` (compare `tenant-context.png`).
+7. Members: the table lists owner@bi.local (admin) and viewer@bi.local
+   (viewer) with Change role/Remove controls and the Add member form
+   (compare `memberships.png`).
+
+**Open items / follow-ups:**
+- Same pre-existing follow-ups as SD-04..SD-07 (unchanged): Turbo
+  `reports#run`/export 200-render bug (R-01 follow-up), Q-01 date
+  granularity, environmental MySQL baseline.
+- For the SD-10 manual: the semantic-modeling section can embed
+  `dataset-show.png`/`dimensions.png`/`metrics.png`/`relationships.png`
+  and the administration section `tenant-context.png`/`memberships.png`;
+  the tenant-context section should explain that `/tenant_context` is the
+  JSON diagnostic endpoint and the Overview header shows the resolved
+  organization.
