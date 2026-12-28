@@ -1,9 +1,10 @@
 # BI Platform — User manual, part 1: report charts
 
-This part of the manual covers the seven report visualization types the MVP
-ships: **table, KPI, bar, line, pie, donut and area**. Part 2 (app features:
-dashboards, ingestion, modeling, administration) is added by a later
-documentation item.
+This manual covers the seven report visualization types the MVP ships —
+**table, KPI, bar, line, pie, donut and area** (part 1, sections 1–4) — and
+the application features around them: **dashboards & widgets, global
+filters, report runs & CSV export, data ingestion, semantic modeling and
+administration** (part 2, sections 5–11).
 
 Every screenshot in this part lives in `docs/report-charts/` and was captured
 from the real application running against the seeded sample data, so every
@@ -293,3 +294,271 @@ The KPI formats values server-side; the recognized formats are:
 When the report's own format is not set (or is `plain`), the KPI honors the
 selected metric's stored format when it is one of the values above; unknown
 formats degrade to plain rendering instead of failing the report.
+
+---
+
+# Part 2 — Application features
+
+The sections below cover everything around the charts: composing reports
+into dashboards, filtering them, running and exporting reports, getting
+data into the platform, modeling it, and administering the organization.
+All steps assume the setup of section 1 (local stack running, seed applied,
+signed in as `owner@bi.local`).
+
+## 5. Dashboards and widgets
+
+A dashboard is a grid of **widgets**, each showing a saved report. Widgets
+reuse reports — they do not define their own queries — so a widget always
+reflects the report it points at.
+
+**Steps with the sample data** — dashboard *"Sales overview"*:
+
+1. Dashboards → New dashboard.
+2. Name: `Sales overview` → Create. The read mode opens with the empty
+   state "No widgets yet."
+3. Click **Edit**. In the builder, use **Add report as widget**: pick
+   `Revenue by region (bar)` and click **Add widget** — a widget row
+   appears (each new widget lands at the next free position, 6 columns
+   wide × 4 tall on the 12-column grid).
+4. Repeat for `Total revenue (kpi)`, `Revenue share by category (pie)` and
+   `Revenue by order date (line)`.
+5. Click **Update Dashboard**. The read mode renders all four widgets:
+   the bar (4 regions), the KPI `480,037.74`, the pie (3 categories) and
+   the line (336 daily points).
+
+![Dashboard read mode with four rendered widgets](report-charts/dashboard-widgets.png)
+
+**Duplicating a dashboard.** On the read mode, click **Duplicate**: a copy
+named `Sales overview (copy)` is created with the same widgets, layout and
+global filters (filter-to-widget mappings are remapped to the copies'
+widgets), and you are redirected to it.
+
+![Duplicated dashboard with widgets and filter carried over](report-charts/dashboard-duplicate.png)
+
+## 6. Global dashboard filters
+
+A dashboard can declare **global filters**: each filter has a label, an
+operator and a data type, plus an **explicit mapping per widget** to a
+compatible dimension of that widget's dataset. Mappings are never guessed
+— two widgets whose datasets happen to have same-named fields are not
+auto-mapped; each widget row must be mapped (or left "Not mapped"), and
+the save-time validation rejects a mapping to a non-dimension or a
+type-incompatible field.
+
+**Steps with the sample data** — filter *"Region"* on *Sales overview*:
+
+1. Open the dashboard → **Edit**.
+2. In the **Global filters** section click **Add filter**.
+3. Filter label: `Region`; Operator: `equals`; Data type: `string`.
+4. For every widget row, choose the mapping `Region (string)`.
+5. Click **Update Dashboard**. The read mode now shows a Filters card with
+   a Region input.
+6. Leave the input empty → the widgets show all data. Type `South` and
+   click **Apply filters** → the bar shows only South, the KPI drops to
+   `120,230.07`, and the pie and line re-render on South-only data. Clear
+   the input and apply again to return to the unfiltered state.
+
+The available operators are `equals`, `not_equals`, `contains`,
+`greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal`,
+`is_null` and `is_not_null`.
+
+![Dashboard filtered to Region = South](report-charts/dashboard-filtered.png)
+
+## 7. Running a report and exporting CSV
+
+Section 1.4 describes the **Run report** flow and its current Turbo
+limitation; this section covers the run result and the **Export CSV**
+button next to it.
+
+**Steps with the sample data** — report *"Sales by region and category
+(table)"*:
+
+1. Reports → open the report → **Run report**. The Results card shows
+   `12 rows (22 ms)` with the Category/Region/Revenue table.
+2. Click **Export CSV**. The browser downloads a `.csv` file whose header
+   and rows match the results table (a sample download is kept at
+   `docs/report-charts/export-sample.csv`).
+
+![Report run result with Export CSV button](report-charts/export.png)
+
+**Export behavior worth knowing:**
+
+- The export re-validates and re-executes the stored definition through
+  the same engine path as the run, under your current role and
+  organization.
+- Values that could be read as spreadsheet formulas (leading `=`, `+`,
+  `-`, `@`, tab or carriage return) are prefixed with an apostrophe in the
+  CSV, so opening it in Excel/LibreOffice cannot execute anything.
+- Large results are not generated inside the web request: a result beyond
+  the inline cap (5,000 rows by default) enqueues a background export —
+  the first click shows a notice, and the next click of the same user for
+  the same report streams the ready file.
+
+## 8. Data ingestion: sources, CSV upload and syncs
+
+Data enters the platform through **data sources**. The Data sources index
+lists every source of your organization with its adapter, status and the
+last tested/last synced timestamps.
+
+![Data sources index](report-charts/data-sources.png)
+
+### 8.1 Registering a source and reading its show page
+
+1. Data sources → New data source.
+2. Name: `Sample Sales CSV`; Adapter: `csv` → Create. (Database sources
+   additionally ask for host/port/database/user/password; REST sources
+   for a base URL and API key. Credentials are stored encrypted and are
+   never shown again — the show page's Configuration card only displays
+   non-secret settings.)
+3. The show page has three areas:
+   - **Connection** card: status and last synced/discovery stamps, with
+     **Test connection** and **Discover schema** buttons.
+   - **Operations** card: **Sync now (selected tables)**, the **Sync
+     history** link, and — for `csv`/`xlsx` sources — the upload form
+     showing the current file.
+   - **Discovered tables**: the tables found by the last discovery, with
+     column counts and a Selected flag.
+
+![Data source show page](report-charts/data-source-show.png)
+
+### 8.2 Uploading a CSV file
+
+1. Open a `csv` source's show page (or create a new one first).
+2. Choose a file in the upload form — with the sample data, use
+   `db/seeds_data/sales_targets.csv` — and click **Upload and ingest**.
+3. A notice confirms the upload and ingestion start. The file is stored
+   server-side, its table is discovered (typed columns are inferred), the
+   table is selected for ingestion and a sync runs — all through the
+   normal pipeline, so within seconds the page shows `Current file:
+   sales_targets.csv`, the discovered `sales_targets` table (3 columns,
+   Selected) and fresh last synced/discovery stamps.
+
+![CSV source after uploading sales_targets.csv](report-charts/upload.png)
+
+### 8.3 Syncs and sync jobs
+
+- **Sync now (selected tables)** triggers a sync of the source's selected
+  tables. Database sources re-sync directly from the stored connection;
+  **CSV and XLSX sources need a fresh upload first** — the uploaded file
+  is consumed by the pipeline and deleted once its batch reaches a
+  terminal state, so re-syncing without a new upload fails safely with
+  "the uploaded CSV file is not available (upload the file again)".
+- **Sync history** lists the source's sync jobs with status, trigger,
+  duration and read/written/rejected row counters, plus the per-table
+  batch rows. A succeeded job shows green with its counters (for the
+  sample targets file: 48 read / 48 written / 0 rejected).
+
+![Sync history with succeeded jobs and counters](report-charts/sync-jobs.png)
+
+## 9. Semantic modeling: datasets, dimensions, metrics, relationships
+
+Data tables are raw; **datasets** are the modeled, report-ready view. A
+dataset is created over one data table, materialized into its own
+analytics table, and versioned — every change to its model produces a new
+version.
+
+### 9.1 Creating a dataset and reading its show page
+
+1. Datasets → New dataset.
+2. Name: `Sales (sample)`; pick the data table behind it → Create. The
+   dataset materializes (status becomes `active`).
+3. The show page has:
+   - **Summary** and **Definition** cards (the dataset's current model).
+   - Section tabs, including **Preview rows** (shows 20 sample rows from
+     the materialized table) and **Validate**.
+   - A **Versions** table listing the dataset's versions.
+
+![Dataset show page with preview and validation](report-charts/dataset-show.png)
+
+4. Click **Validate** → the model is checked against the current schema:
+   "The dataset model is valid: every dimension, metric and relationship
+   resolves against the current schema." A model that references a field
+   the schema no longer has fails here instead of failing reports later.
+
+### 9.2 Dimensions and metrics
+
+Dimensions and metrics are managed per dataset:
+
+- **Dimensions** — the categorical/temporal fields reports group and
+  filter by. Add with Name / Field / Data type; each row has a Remove
+  action. The seeded model defines Region, Category, Product (text) and
+  Order date (date).
+
+  ![Dimensions management](report-charts/dimensions.png)
+
+- **Metrics** — the computed values reports plot. Add with Name / Field /
+  Aggregation; the aggregation is one of the controlled set `SUM`,
+  `COUNT`, `COUNT_DISTINCT`, `AVG`, `MIN`, `MAX` (arbitrary expressions
+  are not accepted). The seeded model defines Orders `COUNT(order_id)`,
+  Revenue `SUM(amount)` and Units `SUM(units)`.
+
+  ![Metrics management](report-charts/metrics.png)
+
+### 9.3 Relationships
+
+Datasets can declare **relationships** to other datasets (used by the
+query engine's join planning): pick the related dataset, a cardinality
+(`many_to_one`, `one_to_many`, `one_to_one`) and the source/target key
+fields. The Relationships card lists each relationship with its
+cardinality and keys, plus a Remove action. Validation (9.1 step 4) also
+checks that relationship keys resolve in both schemas.
+
+![Dataset relationships](report-charts/relationships.png)
+
+## 10. Administration: tenant context and memberships
+
+### 10.1 Tenant context
+
+Your session always belongs to exactly one organization, resolved
+server-side from your memberships — never from anything the browser
+sends. The header shows it at all times: `Signed in as owner@bi.local ·
+Dev Organization`.
+
+The diagnostic endpoint `GET /tenant_context` returns the resolved
+context as JSON (e.g. `{"organization_id":8}`); its POST action performs
+an organization switch, validated server-side against your memberships.
+A user with memberships in several organizations can switch only between
+them; a forged organization id in a request has no effect.
+
+![Tenant context: header and endpoint response](report-charts/tenant-context.png)
+
+### 10.2 Memberships
+
+The Members index lists your organization's members with their role and
+status, and lets Owners/Admins manage them:
+
+1. Members → **Add member**: email + role (`owner`, `admin`, `analyst`,
+   `viewer`) → Add member. The new member appears in the list as Active.
+2. Change a member's role with the per-row role select + **Change role**;
+   remove a member with **Remove**.
+3. Role rules enforced server-side (the UI hides what it must, but the
+   policy decides): only Owners and Admins can add members or change
+   roles — an Analyst or Viewer attempting any of it is denied (403);
+   granting the owner role (ownership transfer) and removing an Owner
+   membership are Owner-only actions.
+
+![Members index with role management](report-charts/memberships.png)
+
+## 11. Where things live
+
+The main surfaces and their routes (the JSON endpoints follow the same
+resource paths):
+
+| Surface | Route |
+|---|---|
+| Sign in / register | `/session/new`, `/registration/new` |
+| Data sources | `/data_sources` (index, new, show, edit); `POST /data_sources/:id/test_connection`; `POST /data_sources/:id/discover_schema` |
+| CSV/XLSX upload | `POST /data_sources/:data_source_id/upload` |
+| Syncs | `POST /data_sources/:data_source_id/sync`; sync history at `/data_sources/:data_source_id/sync_jobs` |
+| Tables & sync configuration | `/data_sources/:data_source_id/data_tables` (selection, per-table sync configuration) |
+| Datasets | `/datasets` (index, new, show, edit); `POST /datasets/:id/preview`; `POST /datasets/:id/validate` |
+| Dimensions / metrics / relationships | `/datasets/:dataset_id/dimensions`, `/datasets/:dataset_id/metrics`, `/datasets/:dataset_id/dataset_relationships` |
+| Reports | `/reports` (index, new, show, edit); `POST /reports/:id/run`; `POST /reports/:id/export` |
+| Dashboards | `/dashboards` (index, new, show, edit); `POST /dashboards/:id/duplicate` |
+| Members | `/memberships` |
+| Tenant context | `GET`/`POST /tenant_context` |
+| Health | `/up` |
+
+Every list is scoped to your current organization; records of another
+organization are 404, and every write is authorized by role before it
+reaches the model.

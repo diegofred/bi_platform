@@ -5728,3 +5728,70 @@ fallback).
   environmental MySQL baseline.
 - SD-10 (next): extend the manual with the feature sections embedding the
   SD-06..SD-08 screenshots and add the one-line README pointer.
+
+## SD-10 — User manual part 2: app-feature sections + README pointer (2026-12-27)
+
+**What was implemented:** the documentation slice completing the manual:
+`docs/report-charts-manual.md` now contains part 2 (sections 5–11) —
+dashboards & widgets (build, read mode, duplicate), global dashboard
+filters (explicit per-widget mapping, operator list, apply/clear
+behavior), report run & CSV export (sanitization, large-export job flow),
+data ingestion (sources, CSV upload, syncs & sync jobs incl. the
+CSV/XLSX fresh-upload rule noted in SD-07's follow-up), semantic modeling
+(datasets, preview/validate, dimensions, metrics with the controlled
+aggregation set, relationships), administration (tenant context incl.
+`/tenant_context`, memberships with the role rules) — and a closing
+"where things live" routes table per plan §15. Every feature section
+embeds at least one SD-06..SD-08 screenshot (14 images total, relative
+paths into `docs/report-charts/`), every section has numbered steps
+reproducible against the seeded data, and the intro now describes both
+parts. The README's intro paragraph gained the one-line pointer to the
+manual. All behavior claims were verified against the code before
+writing (views, `Dashboard::GLOBAL_FILTER_OPERATORS`, membership policy
+owner-only rules, `Reports::CsvExport` sanitization prefixes,
+`Reports::ExportsController` inline cap/job flow, `config/routes.rb`).
+
+**Changed files and responsibility:**
+- `docs/report-charts-manual.md` — part 2 content (sections 5–11) plus
+  the intro reworded to cover both parts.
+- `README.md` — one-line pointer to `docs/report-charts-manual.md`.
+
+**Deviations from the contract and reasons:**
+- None. Only the item's two allowed files changed; no code changed.
+
+**Validation commands and results:**
+- Render check: all 14 image references in the manual resolve to files
+  under `docs/report-charts/` (grep of `report-charts/*.png` paths vs.
+  the filesystem; 0 missing) → exit 0.
+- `bundle exec rspec` (full suite) → exit 1: 1494 examples, 28 failures —
+  all 28 the pre-existing environmental `Mysql2::Error::ConnectionError`
+  failures (local MySQL service down; D-04 suite; `mysql_spec.rb` alone
+  accounts for 27 of them), identical to the recorded baseline
+  (SD-08/SD-09: 1494/28). 0 new failures. No code changed in this item.
+- Diff review: only `docs/report-charts-manual.md` and `README.md` (the
+  item's allowed files) plus the two progress artifacts. No gems, no
+  interface/permission changes, no migrations.
+
+**Manual-check steps (reproducible without reading the code):**
+1. Preconditions: PostgreSQL and Redis running locally; `bin/rails
+   db:seed` applied (dev user + Sales (sample)); web server on
+   `localhost:3000` and Sidekiq running (README steps 7–8); the
+   SD-04..SD-08 reports/dashboard/dataset present in Dev Organization.
+2. Sign in at `/session/new` as `owner@bi.local` / `dev-password-1`.
+3. Open `docs/report-charts-manual.md` in a Markdown renderer: part 2
+   renders sections 5–11 with every image displayed (paths are relative
+   into `docs/report-charts/`).
+4. Follow any section's numbered steps against the seeded data (e.g.
+   section 6's Region filter: apply "South" → KPI `120,230.07`; section
+   8.2's upload of `db/seeds_data/sales_targets.csv`; section 9.1's
+   Validate on "Sales (sample)") — each reproduces the state shown in
+   the section's screenshot.
+5. README's intro paragraph links the manual.
+
+**Open items / follow-ups:**
+- None new. The batch's pre-existing follow-ups are unchanged (Turbo
+  `reports#run`/export 200-render bug, Q-01 date granularity — both
+  already documented in the manual — and the environmental MySQL
+  baseline).
+- This was the last item of the SD batch (§9): SD-01..SD-10 are all
+  complete; no further items remain in the handoff checklist.

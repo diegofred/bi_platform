@@ -1,8 +1,9 @@
 # BI Platform
 
 Multi-tenant, self-service BI platform on Rails 8.x + PostgreSQL. See
-`bi_platform_rails_plan.md` for the authoritative plan and
-`implementation-items.md` for the implementation handoff.
+`bi_platform_rails_plan.md` for the authoritative plan,
+`implementation-items.md` for the implementation handoff, and
+`docs/report-charts-manual.md` for the user manual (charts + app features).
 
 ## Stack
 
