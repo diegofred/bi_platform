@@ -5435,3 +5435,110 @@ button.
 - Same pre-existing follow-ups as SD-04/SD-05 (unchanged): Turbo
   `reports#run`/export 200-render bug (R-01 follow-up), Q-01 date
   granularity, environmental MySQL baseline.
+
+## SD-07 — Feature evidence: run/export, data sources, upload, syncs (2026-12-27)
+
+**What was implemented:** evidence-capture slice, no code changes. Drove the
+real UI with the Playwright MCP (1440×900 viewport, same batch viewport as
+SD-04..SD-06) against the local server + Sidekiq and captured: the data
+sources index, a data source's show page, the CSV upload flow (uploading
+`sales_targets.csv` through the UI into a new CSV source — SD-02 did not
+ingest it), a triggered sync captured in the sync-jobs list with
+status/counters/duration, and a saved report's run + CSV export (downloaded
+file kept as evidence).
+
+**Changed files and responsibility:**
+- `docs/report-charts/data-sources.png` — data sources index (both CSV
+  sources, adapter/status/last-tested/last-synced columns).
+- `docs/report-charts/data-source-show.png` — "Sample Sales CSV" show page
+  (Connection card, Operations card with Sync now/Sync history/upload form,
+  Discovered tables, Configuration).
+- `docs/report-charts/upload.png` — the new "Sample Sales Targets CSV"
+  source after uploading `sales_targets.csv` through the show page's upload
+  form: "Current file: sales_targets.csv", `sales_targets` discovered with
+  3 columns and Selected, last synced/discovery stamped.
+- `docs/report-charts/sync-jobs.png` — sync history of "Sample Sales
+  Targets CSV": two Succeeded full_refresh sync jobs with duration (0.3 s /
+  0.35 s), read/written/rejected counters (48/48/0) and per-table batch rows.
+- `docs/report-charts/export.png` — report "Sales by region and category
+  (table)" run result: "12 rows (22 ms)" with the Category/Region/Revenue
+  table, Export CSV button visible.
+- `docs/report-charts/export-sample.csv` — the downloaded export (header +
+  12 rows), columns matching the report's results table.
+
+**Deviations from the contract and reasons:**
+- None. No production code changed; the uploaded file followed the normal
+  pipeline (UI upload → CsvUploadStore → discovery → selection → SyncJob →
+  analytics table; no direct DB writes from the session).
+
+**Validation commands and results:**
+- Screenshots: 5 PNGs exist and are non-trivial — data-sources.png 46,402 B,
+  data-source-show.png 80,825 B, upload.png 82,408 B, sync-jobs.png 65,844 B,
+  export.png 101,161 B (all 1440×900 viewport, full-page); visually verified.
+- Export CSV: `docs/report-charts/export-sample.csv` opens with the header
+  `Category,Region,Revenue` + 12 rows, matching the run result table.
+- Persisted-state check (`bin/rails runner`): DataSource 10 "Sample Sales
+  Targets CSV" active, DataTable `sales_targets` 3 columns
+  `selected_for_ingestion: true`, last SyncJob succeeded 48/48/0,
+  `analytics.dt6` holds 48 rows; `tmp/csv_uploads` empty (the pipeline's
+  terminal-batch cleanup hook ran, so no CSV copy lingers).
+- `bundle exec rspec` (full suite) → exit 1: 1494 examples, 28 failures —
+  all 28 the pre-existing environmental `Mysql2::Error::ConnectionError`
+  failures (local MySQL service down; D-04 suite), identical to the
+  recorded baseline (SD-06: 1494/28). 0 new failures. PostgreSQL and Redis
+  are up (`pg_isready`, `redis-cli ping`).
+- `bundle exec rubocop` → exit 1: 9 offenses, all pre-existing in
+  `spec/requests/security_spec.rb` (untouched; recorded baseline).
+- `bundle exec brakeman` → exit 3: 1 warning, the pre-existing I-03
+  staging-DDL interpolation warning (4 ignored; recorded baseline).
+- `bundle exec bundler-audit` → exit 0, no vulnerabilities.
+- Diff review: only the five PNGs + the export CSV (the item's allowed
+  files) plus the two progress artifacts. No gems, no interface/permission
+  changes, no migrations.
+
+**Manual-check steps (reproducible without reading the code):**
+1. Preconditions: PostgreSQL and Redis running locally; `bin/rails
+   db:seed` applied (dev user + Sales (sample)); web server on
+   `localhost:3000` and Sidekiq running (README steps 7–8).
+2. Sign in at `/session/new` as `owner@bi.local` / `dev-password-1`.
+3. Data sources → the index lists the CSV sources with adapter, status,
+   last tested and last synced (compare `data-sources.png`).
+4. Open "Sample Sales CSV" → the show page shows the Connection card
+   (status, last synced/discovery), Test connection / Discover schema,
+   Sync now, Sync history link, the upload form with the current file,
+   the discovered `sales_transactions` table (8 columns, Selected) and
+   View configuration (compare `data-source-show.png`).
+5. Data sources → New data source: name "Sample Sales Targets CSV",
+   adapter csv, Create. On its show page choose `db/seeds_data/
+   sales_targets.csv` in the upload form and click "Upload and ingest" →
+   notice "CSV file ... uploaded; ingestion started"; within seconds the
+   page shows "Current file: sales_targets.csv" and the discovered
+   `sales_targets` table (3 columns, Selected); last synced/discovery are
+   stamped (compare `upload.png`).
+6. Sync history of that source → two Succeeded full_refresh jobs with
+   duration and read/written/rejected counters 48/48/0, each with its
+   `sales_targets` batch row (compare `sync-jobs.png`). Note: re-clicking
+   "Sync now" on a CSV source without a fresh upload fails safely with
+   "the uploaded CSV file is not available (upload the file again)" — by
+   design (I-06): the uploaded file is deleted once its batch reaches a
+   terminal state.
+7. Reports → "Sales by region and category (table)" → Run report → the
+   Results card shows "12 rows" with the Category/Region/Revenue table
+   (compare `export.png`). Click Export CSV → the browser downloads
+   `sales-by-region-and-category-table-2.csv`, whose header and rows match
+   the results table (`export-sample.csv`).
+8. Capture workaround (unchanged from SD-04, not a code change): with
+   Turbo Drive enabled, "Run report"/"Export CSV" log "Form responses must
+   redirect to another location" and do not update the page, because
+   `ReportsController#run` renders `:show` with a 200 instead of
+   redirecting. The runs and exports do execute server-side; the captures
+   above were taken after a native form submission
+   (`data-turbo="false"`).
+
+**Open items / follow-ups:**
+- Same pre-existing follow-ups as SD-04..SD-06 (unchanged): Turbo
+  `reports#run`/export 200-render bug (R-01 follow-up), Q-01 date
+  granularity, environmental MySQL baseline.
+- For the SD-10 manual: the syncs section should note that a CSV/XLSX
+  source re-sync requires a fresh upload (the file is consumed by the
+  pipeline), while database sources re-sync from "Sync now" directly.
