@@ -5643,3 +5643,88 @@ viewport and captured six real-UI screenshots:
   the tenant-context section should explain that `/tenant_context` is the
   JSON diagnostic endpoint and the Overview header shows the resolved
   organization.
+
+## SD-09 — User manual part 1: chart sections (2026-12-27)
+
+**What was implemented:** documentation slice, no code changes. Wrote
+`docs/report-charts-manual.md` (part 1): an intro (what the app is, how the
+SD-01..SD-03 sample data is seeded — "Sample Sales CSV" → 432-row
+sales table → "Sales (sample)" dataset with 4 dimensions and 3 metrics, all
+taken from `db/seeds.rb`), how to sign in (owner@bi.local, README dev-login
+section), a report-builder anatomy section, then one section per
+visualization type — table, kpi, bar, line, pie, donut, area — each with
+what it is / when to use it, the per-type option allowlist from
+`Report::VISUALIZATION_OPTIONS`, the exact numbered builder steps recorded
+in SD-04/SD-05 (report names, fields, sorts, run results), and the embedded
+SD-04/SD-05 screenshot. A "How results become charts" section documents the
+ChartDataBuilder rules verbatim from the code (category axis from the first
+non-numeric column, one series per numeric column for bar/line/area, one
+slice per row valued from the first numeric column for pie/donut, empty /
+no-numeric fallback, KPI first-numeric-cell value), plus a value-formatting
+reference (plain/number/percent/date/datetime, decimals 0–6, metric-format
+fallback).
+
+**Changed files and responsibility:**
+- `docs/report-charts-manual.md` (new) — the manual part 1; all behavioral
+  claims sourced from `app/models/report.rb`,
+  `app/services/visualization/chart_data_builder.rb`,
+  `app/views/reports/_form.html.erb`, `db/seeds.rb`, the README, and the
+  SD-04/SD-05 evidence entries.
+
+**Deviations from the contract and reasons:**
+1. The item text mentions "format + decimals for the KPI" as builder
+   options: documented accurately per the code — the model allowlist accepts
+   `format`/`decimals` for kpi, but the builder form currently renders only
+   the Title field (SD-04 deviation #2); the manual states the form exposes
+   Title and that the thousands-delimited rendering comes from the Revenue
+   metric's stored `number` format via ChartDataBuilder's fallback.
+2. "line/area (order_date by month × revenue)": documented as the daily
+   trend with an `Order date asc` sort, with an explicit note that the Q-01
+   DSL has no date bucketing, so "by month" is not expressible (SD-04/SD-05
+   recorded deviations; a month-bucketing feature would be a new engine
+   item).
+3. Added a "Known limitation" note on the Run/Export buttons (Turbo Drive
+   200-render bug, the pre-existing R-01 follow-up) so the numbered steps
+   stay honest about what a browser shows; the runs execute and are
+   recorded server-side.
+
+**Validation commands and results:**
+- Render check: all 7 embedded paths (`report-charts/{table,kpi,bar,line,
+  pie,donut,area}.png`) resolve relative to `docs/` (scripted `test -f`
+  over every path extracted from the manual → 7 OK, 0 missing).
+- `bundle exec rspec` (full suite) → exit 1: 1494 examples, 28 failures —
+  all 28 the pre-existing environmental `Mysql2::Error::ConnectionError`
+  failures (local MySQL service down; D-04 suite), identical to the
+  recorded baseline (SD-07/SD-08: 1494/28). 0 new failures.
+- `bundle exec rubocop` → 317 files inspected, 9 offenses, all pre-existing
+  in `spec/requests/security_spec.rb` (untouched; recorded baseline).
+- `bundle exec brakeman` → 1 warning, the pre-existing I-03 staging-DDL
+  interpolation warning in `app/services/ingestion/schema_manager.rb`
+  (recorded baseline).
+- `bundle exec bundler-audit` → no vulnerabilities found.
+- Diff review: only `docs/report-charts-manual.md` (the item's allowed
+  file) plus the two progress artifacts. No code, no gems, no
+  interface/permission changes, no migrations.
+
+**Manual-check steps (reproducible without reading the code):**
+1. Preconditions: PostgreSQL and Redis running locally; `bin/rails
+   db:seed` applied (dev user + Sales (sample)); web server on
+   `localhost:3000` (README steps 7–8).
+2. Open `docs/report-charts-manual.md` in a Markdown renderer from the
+   repository root — all seven images render from `docs/report-charts/`.
+3. Follow any chart section's numbered steps verbatim (e.g. §3.3 bar):
+   sign in as `owner@bi.local` / `dev-password-1`, Reports → New report,
+   name "Revenue by region (bar)", dataset "Sales (sample)", visualization
+   bar, title "Revenue by region", fields Region + Revenue, Save, Run →
+   the rendered chart matches `docs/report-charts/bar.png`.
+4. Repeat for the other six sections; each run result matches the counts
+   stated in the manual (12-row table, KPI 480,037.74, 4-region bar/donut,
+   3-slice pie, 336-point line/area).
+
+**Open items / follow-ups:**
+- Same pre-existing follow-ups as SD-04..SD-08 (unchanged): Turbo
+  `reports#run`/export 200-render bug (R-01 follow-up), Q-01 date
+  granularity (documented in the manual's line/area sections),
+  environmental MySQL baseline.
+- SD-10 (next): extend the manual with the feature sections embedding the
+  SD-06..SD-08 screenshots and add the one-line README pointer.

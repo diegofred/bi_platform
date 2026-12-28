@@ -1270,7 +1270,7 @@ unknowns / status (§3), acceptance criteria (§4), validation (§5), contract
 - [x] SD-06 — Feature evidence: dashboards, widgets, filters, screenshots (see §9).
 - [x] SD-07 — Feature evidence: run/export, data sources, upload, syncs.
 - [x] SD-08 — Feature evidence: modeling surfaces, tenant context, memberships.
-- [ ] SD-09 — User manual part 1: chart sections with embedded evidence.
+- [x] SD-09 — User manual part 1: chart sections with embedded evidence.
 - [ ] SD-10 — User manual part 2: app-feature sections + README pointer.
 ```
 
