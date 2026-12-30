@@ -91,12 +91,32 @@ RSpec.describe "Sync jobs", type: :request do
   end
 
   describe "POST /data_sources/:id/sync" do
+    it "refuses the trigger when no tables are selected for ingestion (no job, no started toast)" do
+      post data_source_sync_path(source)
+
+      expect(response).to redirect_to(data_source_data_tables_path(source))
+      expect(flash[:alert]).to eq("No tables are selected for ingestion — select tables from the source's tables page.")
+      expect(SyncDataSourceJob).not_to have_been_enqueued
+    end
+
     it "enqueues the sync job for the source's selected tables" do
+      create(:data_table, data_source: source, selected_for_ingestion: true)
+
       post data_source_sync_path(source)
 
       expect(response).to redirect_to(data_source_sync_jobs_path(source))
-      expect(SyncDataSourceJob).to have_been_enqueued
-        .with(organization.id, source.id, admin.id, [])
+      expect(flash[:notice]).to eq("Sync started for \"Sales DB\".")
+      expect(SyncDataSourceJob).to have_been_enqueued.with(organization.id, source.id, admin.id, DataTable.where(selected_for_ingestion: true).pluck(:id))
+    end
+
+    it "refuses the trigger when the explicit ids qualify nothing (foreign or unselected)" do
+      own_table = create(:data_table, data_source: source, selected_for_ingestion: false)
+
+      post data_source_sync_path(source), params: { data_table_ids: [ own_table.id ] }
+
+      expect(response).to redirect_to(data_source_data_tables_path(source))
+      expect(flash[:alert]).to be_present
+      expect(SyncDataSourceJob).not_to have_been_enqueued
     end
 
     it "scopes explicit table ids to the source (foreign ids dropped)" do

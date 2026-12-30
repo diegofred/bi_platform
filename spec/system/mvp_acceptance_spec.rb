@@ -42,8 +42,9 @@ RSpec.describe "MVP acceptance — the §28 product flow", type: :system do
     fill_in "user_password_confirmation", with: "owner-password-1"
     click_on "Sign up"
 
-    expect(page).to have_content("Signed in as")
-    visit new_organization_path
+    # User-onboarding: the fresh signup (no organization yet) is routed to
+    # the organization-creation surface instead of the overview.
+    expect(page).to have_content("Create an organization")
     fill_in "organization_name", with: "Acme Analytics"
     click_on "Create organization"
     # The landing page renders no flash; the created organization is the
@@ -52,6 +53,7 @@ RSpec.describe "MVP acceptance — the §28 product flow", type: :system do
     expect(organization.name).to eq("Acme Analytics")
     expect(organization.memberships.find_by(user: User.find_by(email_address: "owner@mvp-acceptance.test")))
       .to have_attributes(role: "owner", status: "active")
+    expect(page).to have_content("Acme Analytics")
 
     # §28 step 2 — register a PostgreSQL connection (credentials are
     # write-only: the form and every later page render none of the secret).

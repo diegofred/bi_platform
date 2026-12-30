@@ -62,6 +62,17 @@ RSpec.describe "Memberships", type: :request do
       expect(flash[:alert]).to be_present
     end
 
+    it "rejects a duplicate membership with the validation message" do
+      create(:membership, organization:, user: existing_user, role: "viewer")
+
+      expect do
+        post memberships_path, params: { membership: { email_address: existing_user.email_address, role: "analyst" } }
+      end.not_to change(Membership, :count)
+
+      expect(response).to redirect_to(memberships_path)
+      expect(flash[:alert]).to be_present
+    end
+
     it "denies an admin who tries to grant the owner role" do
       admin = create(:user)
       create(:membership, organization:, user: admin, role: "admin")
@@ -143,6 +154,14 @@ RSpec.describe "Memberships", type: :request do
       expect(response).to have_http_status(:not_found)
       expect(other_membership.reload.role).to eq("analyst")
     end
+
+    it "refuses the sole owner demoting themselves with the last-owner message" do
+      patch membership_path(owner_membership), params: { membership: { role: "viewer" } }
+
+      expect(owner_membership.reload.role).to eq("owner")
+      expect(response).to redirect_to(memberships_path)
+      expect(flash[:alert]).to include("the organization must keep at least one active owner")
+    end
   end
 
   describe "DELETE /memberships/:id" do
@@ -179,6 +198,17 @@ RSpec.describe "Memberships", type: :request do
       end.not_to change(Membership, :count)
 
       expect(response).to redirect_to(root_path)
+    end
+
+    it "refuses removing the sole owner with the last-owner message" do
+      sign_in owner
+
+      expect do
+        delete membership_path(owner_membership)
+      end.not_to change(Membership, :count)
+
+      expect(response).to redirect_to(memberships_path)
+      expect(flash[:alert]).to include("the organization must keep at least one active owner")
     end
 
     it "returns 404 for a membership of another organization" do

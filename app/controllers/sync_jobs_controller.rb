@@ -28,8 +28,19 @@ class SyncJobsController < ApplicationController
   def create
     authorize @data_source, :sync?
 
+    # Data-source-operations: a trigger with nothing to sync is refused with
+    # actionable feedback — no doomed job is enqueued and no success toast
+    # claims a sync started. Explicit ids are scoped to this source's
+    # selected tables server-side; without ids the selection decides.
+    tables = effective_sync_tables
+    if tables.empty?
+      redirect_to data_source_data_tables_path(@data_source),
+                  alert: "No tables are selected for ingestion — select tables from the source's tables page."
+      return
+    end
+
     SyncDataSourceJob.perform_later(
-      Current.organization.id, @data_source.id, Current.user.id, selected_table_ids
+      Current.organization.id, @data_source.id, Current.user.id, tables.map(&:id)
     )
     redirect_to data_source_sync_jobs_path(@data_source),
                 notice: "Sync started for \"#{@data_source.name}\"."
@@ -71,9 +82,12 @@ class SyncJobsController < ApplicationController
     # Explicit table ids are scoped to this source server-side — a foreign or
     # unknown id is dropped, never forwarded to the job (plan §6.3). Without
     # ids the job syncs the tables selected for ingestion (I-04 default).
-    def selected_table_ids
-      return [] if params[:data_table_ids].blank?
+    # Either way only selected tables qualify; the empty case is refused by
+    # the caller before any job is enqueued.
+    def effective_sync_tables
+      scope = @data_source.data_tables.where(selected_for_ingestion: true)
+      return scope if params[:data_table_ids].blank?
 
-      @data_source.data_tables.where(id: Array(params[:data_table_ids])).pluck(:id)
+      scope.where(id: Array(params[:data_table_ids]))
     end
 end

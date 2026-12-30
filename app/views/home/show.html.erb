@@ -4,6 +4,15 @@
 <%= render "shared/ui/page_header", title: "Overview",
            description: "Signed in as #{Current.user.email_address} · #{Current.organization&.name}" %>
 
+<%# User-onboarding: a signed-in user without an organization is never a
+    dead end — the overview presents the next step as a visible action. %>
+<% if Current.organization.nil? %>
+  <%= render "shared/ui/empty_state", title: "No organization yet",
+             description: "Create an organization to connect data sources, model datasets and build reports.",
+             action: link_to("Create an organization", new_organization_path,
+                             class: "inline-flex items-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover") %>
+<% end %>
+
 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
   <% if policy(DataSource).index? %>
     <%= render "shared/ui/card", title: "Data sources" do %>

@@ -5,10 +5,18 @@
 <dialog id="turbo-confirm"
         class="m-auto w-96 max-w-[calc(100vw-2rem)] rounded-xl border border-surface-border bg-surface p-5 text-content shadow-lg backdrop:bg-black/50">
   <p data-confirm-message class="text-sm text-content"></p>
+  <%# application-ui-experience: the buttons live in a form[method=dialog] so
+      native dialog submission sets returnValue to the activated button's
+      value and closes the dialog — exactly what Turbo.config.forms.confirm
+      awaits (application.js). Without the form, clicking a button neither
+      sets returnValue nor closes the dialog and the pending action never
+      submits. %>
   <menu class="mt-4 flex justify-end gap-2">
-    <button value="cancel"
-            class="inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted">Cancel</button>
-    <button value="confirm"
-            class="inline-flex items-center rounded-md bg-danger px-3 py-2 text-sm font-medium text-white hover:opacity-90">Confirm</button>
+    <form method="dialog" class="contents">
+      <button value="cancel"
+              class="inline-flex items-center rounded-md border border-surface-border bg-surface px-3 py-2 text-sm font-medium text-content hover:bg-surface-muted">Cancel</button>
+      <button value="confirm"
+              class="inline-flex items-center rounded-md bg-danger px-3 py-2 text-sm font-medium text-white hover:opacity-90">Confirm</button>
+    </form>
   </menu>
 </dialog>

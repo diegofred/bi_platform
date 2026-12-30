@@ -34,7 +34,14 @@ module Authentication
       redirect_to new_session_path
     end
 
+    # User-onboarding: a user without an active organization membership has
+    # no tenant to resolve — route them to the organization-creation surface
+    # instead of the stored return URL, which would deny them by policy (the
+    # stale-return-URL trap a fresh signup hits after visiting a protected
+    # page). Users with a membership keep the previous behavior.
     def after_authentication_url
+      return new_organization_path if Current.user && Current.user.memberships.active.none?
+
       session.delete(:return_to_after_authenticating) || root_url
     end
 

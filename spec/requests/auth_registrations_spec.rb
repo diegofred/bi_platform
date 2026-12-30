@@ -18,9 +18,11 @@ RSpec.describe "Registrations", type: :request do
       expect(user.password_digest).not_to include("s3cret-pw")
       expect(user.authenticate("s3cret-pw")).to eq(user)
 
-      expect(response).to redirect_to(root_path)
+      # User-onboarding: a new user without an organization membership is
+      # routed to the organization-creation surface (not a stale return URL).
+      expect(response).to redirect_to(new_organization_path)
       follow_redirect!
-      expect(response.body).to include("Signed in as")
+      expect(response.body).to include("Create an organization")
     end
 
     it "rejects mismatched password confirmation without creating a user" do

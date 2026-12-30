@@ -9,7 +9,7 @@
 <% if policy(Membership).create? %>
   <div class="mt-6 max-w-xl">
     <%= render "shared/ui/card", title: "Add member" do %>
-      <%= form_with url: memberships_path, class: "flex flex-wrap items-end gap-3",
+      <%= form_with scope: :membership, url: memberships_path, class: "flex flex-wrap items-end gap-3",
                     data: { turbo_stream: true } do |form| %>
         <% roles = Membership.roles.keys %>
         <% roles -= %w[owner] unless policy(Membership).grant_owner? %>

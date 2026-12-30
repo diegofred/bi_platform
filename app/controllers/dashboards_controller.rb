@@ -317,21 +317,35 @@ class DashboardsController < ApplicationController
     # R-07 — assembles filters_configuration from the builder form: one
     # entry per submitted filter id, with the per-widget mapping selects
     # (an empty select means "not mapped" and is dropped — an unmapped
-    # widget is unaffected, plan §13.3).
+    # widget is unaffected, plan §13.3). A widget submitted with _destroy=1
+    # in the same request has its mapping dropped here, so removing a mapped
+    # widget keeps the save valid (the stored declarations never reference a
+    # widget the same save destroys) and the filter persists with the
+    # surviving widgets' mappings.
     def build_filters_configuration(submitted)
       submitted = submitted.to_unsafe_h if submitted.respond_to?(:to_unsafe_h)
       return { "filters" => [] } unless submitted.is_a?(Hash)
 
+      destroyed_widget_ids = destroyed_widget_ids_from_params
       filters = submitted.filter_map do |id, attrs|
         attrs = attrs.to_unsafe_h if attrs.respond_to?(:to_unsafe_h)
         next unless attrs.is_a?(Hash)
 
         mappings = attrs["mappings"].is_a?(Hash) ? attrs["mappings"] : {}
         mappings = mappings.transform_values { |value| value.to_s.presence }.compact
+        mappings = mappings.except(*destroyed_widget_ids)
         { "id" => id.to_s, "label" => attrs["label"].to_s.strip, "operator" => attrs["operator"].to_s,
           "data_type" => attrs["data_type"].to_s, "mappings" => mappings }
       end
       { "filters" => filters }
+    end
+
+    def destroyed_widget_ids_from_params
+      widgets = dashboard_params[:dashboard_widgets_attributes]
+      return [] unless widgets.respond_to?(:each_value)
+
+      widgets.each_value.select { |row| row.respond_to?(:[]) && row[:_destroy].to_s == "1" }
+             .map { |row| row[:id] }.map(&:to_s)
     end
 
     def dashboard_params

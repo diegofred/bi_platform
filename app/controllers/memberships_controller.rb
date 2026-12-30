@@ -53,7 +53,11 @@ class MembershipsController < ApplicationController
 
   def destroy
     authorize @membership
-    @membership.destroy!
+    # The last-owner guard (model) can refuse the destruction; present its
+    # stable message instead of raising.
+    @membership.destroy
+    return redirect_to memberships_path, alert: @membership.errors.full_messages.to_sentence unless @membership.destroyed?
+
     record_audit("membership.deleted", @membership, role: @membership.role, member_user_id: @membership.user_id)
     respond_membership_change(@membership, :remove, notice: "Member removed.")
   end

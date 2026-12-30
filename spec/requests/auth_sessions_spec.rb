@@ -9,10 +9,12 @@ RSpec.describe "Sessions", type: :request do
 
       post session_path, params: { email_address: "login@example.com", password: "s3cret-pw" }
 
-      expect(response).to redirect_to(root_path)
+      # User-onboarding: a user without an organization membership is routed
+      # to the organization-creation surface instead of the overview.
+      expect(response).to redirect_to(new_organization_path)
       expect(user.sessions.count).to eq(1)
       follow_redirect!
-      expect(response.body).to include("Signed in as")
+      expect(response.body).to include("Create an organization")
       expect(response.body).to include("login@example.com")
     end
 
